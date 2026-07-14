@@ -523,20 +523,41 @@ export default class Game extends Phaser.Scene {
     this.editHandles.forEach((h) => h.destroy())
     this.editHandles = []
     this.zones.forEach((z, i) => {
+      // Move handle: drag anywhere in the room to reposition it.
       const rect = this.add
         .rectangle(z.x + z.w / 2, z.y + z.h / 2, z.w, z.h, 0xffffff, 0.001)
         .setStrokeStyle(2, 0xffd24a, 0.9)
         .setDepth(2)
         .setInteractive({ draggable: true, useHandCursor: true })
       this.input.setDraggable(rect)
+
+      // Resize handle: drag the bottom-right grip to resize.
+      const grip = this.add
+        .rectangle(z.x + z.w, z.y + z.h, 14, 14, 0xffd24a, 1)
+        .setStrokeStyle(2, 0x161820, 1)
+        .setDepth(3)
+        .setInteractive({ draggable: true, useHandCursor: true })
+      this.input.setDraggable(grip)
+
       rect.on('drag', (_p: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+        this.zones[i].x = Math.round(dragX - this.zones[i].w / 2)
+        this.zones[i].y = Math.round(dragY - this.zones[i].h / 2)
         rect.setPosition(dragX, dragY)
-        this.zones[i].x = dragX - z.w / 2
-        this.zones[i].y = dragY - z.h / 2
+        grip.setPosition(this.zones[i].x + this.zones[i].w, this.zones[i].y + this.zones[i].h)
         this.drawZones()
         phaserEvents.emit(Event.ZONES_EDITED, this.getZones())
       })
-      this.editHandles.push(rect)
+      grip.on('drag', (_p: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+        this.zones[i].w = Math.max(60, Math.round(dragX - this.zones[i].x))
+        this.zones[i].h = Math.max(60, Math.round(dragY - this.zones[i].y))
+        grip.setPosition(this.zones[i].x + this.zones[i].w, this.zones[i].y + this.zones[i].h)
+        this.drawZones()
+        phaserEvents.emit(Event.ZONES_EDITED, this.getZones())
+      })
+      // After a resize, rebuild so the move handle's hit area matches the new size.
+      grip.on('dragend', () => this.buildEditHandles())
+
+      this.editHandles.push(rect, grip)
     })
   }
 
