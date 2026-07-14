@@ -265,6 +265,7 @@ export default class Game extends Phaser.Scene {
     this.loadReservedDesks()
     this.loadZones()
     this.registerRoomListeners()
+    this.loadFloorPortals()
     this.drawFloorPortals()
   }
 
@@ -396,6 +397,37 @@ export default class Game extends Phaser.Scene {
 
   // Clean teleport-pad markers for the stairs: a soft pulsing glow, a crisp chevron,
   // and a tidy label pill — styled to fit the pixel-art office.
+  // Stair-pad positions are draggable in edit mode and remembered per workspace, so an admin can
+  // place them exactly on this map's staircase once instead of us guessing pixel coordinates.
+  private floorPortalsKey() {
+    return `office:floorPortals:${WORKSPACE_ID}`
+  }
+  private loadFloorPortals() {
+    try {
+      const raw = localStorage.getItem(this.floorPortalsKey())
+      if (!raw) return
+      const saved = JSON.parse(raw) as { x: number; y: number }[]
+      if (Array.isArray(saved) && saved.length === this.floorPortals.length) {
+        saved.forEach((s, i) => {
+          if (typeof s?.x === 'number' && typeof s?.y === 'number') {
+            this.floorPortals[i].x = s.x
+            this.floorPortals[i].y = s.y
+          }
+        })
+      }
+    } catch {
+      /* ignore malformed cache */
+    }
+  }
+  private saveFloorPortals() {
+    try {
+      const data = this.floorPortals.map((p) => ({ x: p.x, y: p.y }))
+      localStorage.setItem(this.floorPortalsKey(), JSON.stringify(data))
+    } catch {
+      /* storage may be unavailable */
+    }
+  }
+
   private drawFloorPortals() {
     this.floorPortalObjs.forEach((o) => o.destroy())
     this.floorPortalObjs = []
@@ -647,6 +679,24 @@ export default class Game extends Phaser.Scene {
       grip.on('dragend', () => this.buildEditHandles())
 
       this.editHandles.push(rect, grip)
+    })
+
+    // Stair pads are draggable in edit mode too, so an admin can drop them onto the real staircase.
+    this.floorPortals.forEach((p, i) => {
+      const handle = this.add
+        .circle(p.x, p.y, 20, 0x5bd0ef, 0.001)
+        .setStrokeStyle(2, 0x5bd0ef, 0.95)
+        .setDepth(3)
+        .setInteractive({ draggable: true, useHandCursor: true })
+      this.input.setDraggable(handle)
+      handle.on('drag', (_pt: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+        this.floorPortals[i].x = Math.round(dragX)
+        this.floorPortals[i].y = Math.round(dragY)
+        handle.setPosition(dragX, dragY)
+        this.drawFloorPortals()
+      })
+      handle.on('dragend', () => this.saveFloorPortals())
+      this.editHandles.push(handle)
     })
   }
 
