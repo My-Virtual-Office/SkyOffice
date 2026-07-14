@@ -10,6 +10,7 @@ interface RoomInfo {
   label: string
   knock: boolean
   needsKnock: boolean
+  door?: string // OPEN | CLOSED | LOCKED
 }
 
 const Wrap = styled.div`
@@ -83,19 +84,25 @@ export default function RoomBanner() {
 
   if (!room) return null
 
+  const doorTag =
+    room.door === 'LOCKED' ? '🔒 Locked' : room.door === 'CLOSED' ? '🚪 Closed' : null
+
   return (
     <Wrap>
       <Pill locked={room.needsKnock}>
         <span>{room.label}</span>
+        {doorTag && <span>· {doorTag}</span>}
         {room.needsKnock ? (
           <>
             <span>· occupied</span>
             <button onClick={() => gameScene()?.knockCurrentZone?.()}>Knock</button>
             <span className="kbd">K</span>
           </>
-        ) : room.knock ? (
-          <span>· you may enter</span>
-        ) : null}
+        ) : room.door === 'OPEN' || !room.door ? (
+          room.knock ? <span>· you may enter</span> : null
+        ) : (
+          <span>· click the door to change</span>
+        )}
       </Pill>
     </Wrap>
   )

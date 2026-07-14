@@ -17,6 +17,7 @@ export class Player extends Schema implements IPlayer {
   @type('string') status = 'ACTIVE'
   @type('string') statusEmoji = ''
   @type('string') statusText = ''
+  @type('number') floor = 1
 }
 
 export class Computer extends Schema implements IComputer {

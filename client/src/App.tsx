@@ -17,6 +17,8 @@ import PresenceToasts from './components/PresenceToasts'
 import SpotlightBanner from './components/SpotlightBanner'
 import RoomBanner from './components/RoomBanner'
 import KnockToasts from './components/KnockToasts'
+import BackgroundMusic from './components/BackgroundMusic'
+import FloorSelector from './components/FloorSelector'
 
 const Backdrop = styled.div`
   position: absolute;
@@ -49,6 +51,8 @@ function App() {
           <SpotlightBanner />
           <RoomBanner />
           <KnockToasts />
+          <BackgroundMusic />
+          <FloorSelector />
           <Chat />
           {/* Render VideoConnectionDialog if user is not connected to a webcam. */}
           {!videoConnected && <VideoConnectionDialog />}

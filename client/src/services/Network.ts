@@ -228,6 +228,11 @@ export default class Network {
       phaserEvents.emit(Event.KNOCK_RESPONSE, fromName, zoneName, accepted)
     })
 
+    // a room's door was opened/closed/locked by someone.
+    this.room.onMessage(Message.DOOR_STATE, ({ zoneName, state }) => {
+      phaserEvents.emit(Event.DOOR_CHANGED, zoneName, state)
+    })
+
     // when a peer disconnects with myPeer
     this.room.onMessage(Message.DISCONNECT_STREAM, (clientId: string) => {
       this.webRTC?.deleteOnCalledVideoStream(clientId)
@@ -326,6 +331,16 @@ export default class Network {
   // Answer a knock (as an occupant): admit/decline the knocker.
   respondKnock(toId: string, zoneName: string, accepted: boolean) {
     this.room?.send(Message.KNOCK_RESPONSE, { toId, zoneName, accepted })
+  }
+
+  // Open/close/lock a room's door (shared with everyone).
+  setDoor(zoneName: string, state: string) {
+    this.room?.send(Message.SET_DOOR, { zoneName, state })
+  }
+
+  // Move myself to another floor.
+  setFloor(floor: number) {
+    this.room?.send(Message.SET_FLOOR, { floor })
   }
 
   // method to send ready-to-connect signal to Colyseus server

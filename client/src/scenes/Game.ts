@@ -83,6 +83,12 @@ export default class Game extends Phaser.Scene {
   private currentZone: OfficeZone | null = null
   private admittedZones = new Set<string>()
   private lastKnockAt = 0
+  // Doors (per zone): 'OPEN' | 'CLOSED' | 'LOCKED'
+  private doorStates = new Map<string, string>()
+  private doorMarkers: Phaser.GameObjects.Container[] = []
+  // Multiple floors: which floor I'm on; others on a different floor are hidden.
+  private floor = 1
+  private otherFloors = new Map<string, number>()
   // Spotlight / broadcast
   private spotlightId = ''
   private spotlightRing?: Phaser.GameObjects.Arc
@@ -298,6 +304,86 @@ export default class Game extends Phaser.Scene {
       this.zoneLabels.push(label)
     }
     this.zoneGraphics = g
+    this.drawDoors()
+  }
+
+  // ── Doors ────────────────────────────────────────────────────────────────────────────────────
+
+  private doorState(zoneName: string): string {
+    return this.doorStates.get(zoneName) || 'OPEN'
+  }
+
+  private doorIcon(state: string): string {
+    return state === 'LOCKED' ? '🔒' : state === 'CLOSED' ? '🚪' : '🚪'
+  }
+  private doorColor(state: string): number {
+    return state === 'LOCKED' ? 0xe01e5a : state === 'CLOSED' ? 0xe8a33d : 0x2bac76
+  }
+
+  // A clickable door marker at each room's top edge; clicking cycles open → closed → locked.
+  private drawDoors() {
+    this.doorMarkers.forEach((m) => m.destroy())
+    this.doorMarkers = []
+    for (const z of this.zones) {
+      const state = this.doorState(z.name)
+      const x = z.x + z.w / 2
+      const y = z.y
+      const ring = this.add.circle(0, 0, 15, 0x161820, 0.9).setStrokeStyle(2.5, this.doorColor(state), 1)
+      const icon = this.add
+        .text(0, 0, this.doorIcon(state), { fontSize: '15px' })
+        .setOrigin(0.5)
+      const c = this.add.container(x, y, [ring, icon]).setDepth(2).setSize(30, 30)
+      c.setInteractive(new Phaser.Geom.Circle(0, 0, 16), Phaser.Geom.Circle.Contains)
+      c.on('pointerover', () => this.input.setDefaultCursor('pointer'))
+      c.on('pointerout', () => this.input.setDefaultCursor('default'))
+      c.on('pointerdown', () => this.cycleDoor(z.name))
+      this.doorMarkers.push(c)
+    }
+  }
+
+  // Cycle a door's state and share it with everyone.
+  private cycleDoor(zoneName: string) {
+    const cur = this.doorState(zoneName)
+    const next = cur === 'OPEN' ? 'CLOSED' : cur === 'CLOSED' ? 'LOCKED' : 'OPEN'
+    this.network.setDoor(zoneName, next)
+  }
+
+  // A door state arrived from the server (someone opened/closed/locked a room).
+  private handleDoorChanged(zoneName: string, state: string) {
+    if (state === 'OPEN') this.doorStates.delete(zoneName)
+    else this.doorStates.set(zoneName, state)
+    this.drawDoors()
+    // Re-announce the room I'm in so the banner reflects the new door state.
+    this.currentZone = null
+    this.updateCurrentZone()
+  }
+
+  // ── Floors ───────────────────────────────────────────────────────────────────────────────────
+
+  // Whether another player shares my floor (drives visibility + proximity voice).
+  private onMyFloor(sessionId: string): boolean {
+    return (this.otherFloors.get(sessionId) ?? 1) === this.floor
+  }
+
+  private applyFloorFor(sessionId: string) {
+    const op = this.otherPlayerMap.get(sessionId)
+    if (!op) return
+    const vis = this.onMyFloor(sessionId)
+    op.setVisible(vis)
+    op.playerContainer?.setVisible(vis)
+  }
+
+  // Move to another floor (from the floor selector). Others on other floors vanish.
+  changeFloor(n: number) {
+    if (n === this.floor) return
+    this.floor = n
+    this.network.setFloor(n)
+    this.otherPlayerMap.forEach((_op, id) => this.applyFloorFor(id))
+    this.cameras.main.flash(240, 20, 30, 45)
+  }
+
+  currentFloor() {
+    return this.floor
   }
 
   // Which zone (if any) contains a point.
@@ -327,20 +413,27 @@ export default class Game extends Phaser.Scene {
       return
     }
     const st = zoneStyle(z.type)
-    const needsKnock = st.knock && !this.admittedZones.has(z.name) && this.zoneOccupiedByOthers(z)
+    const door = this.doorState(z.name)
+    // A room needs knocking if its door is closed/locked OR it's a private Focus room — and it's
+    // occupied by someone else and I haven't been admitted.
+    const gated = door !== 'OPEN' || st.knock
+    const needsKnock = gated && !this.admittedZones.has(z.name) && this.zoneOccupiedByOthers(z)
     phaserEvents.emit(Event.ROOM_CHANGED, {
       name: z.name,
       type: z.type,
       label: st.label,
-      knock: st.knock,
+      knock: gated,
       needsKnock,
+      door,
     })
   }
 
   // Knock on the private room I'm standing in (from pressing K or the banner button).
   knockCurrentZone() {
     const z = this.currentZone
-    if (!z || !zoneStyle(z.type).knock) return
+    if (!z) return
+    const gated = this.doorState(z.name) !== 'OPEN' || zoneStyle(z.type).knock
+    if (!gated) return
     if (this.admittedZones.has(z.name)) return
     const now = this.time.now
     if (now - this.lastKnockAt < 4000) return // rate-limit knocking
@@ -369,9 +462,11 @@ export default class Game extends Phaser.Scene {
   private registerRoomListeners() {
     phaserEvents.on(Event.SPOTLIGHT_CHANGED, this.handleSpotlight, this)
     phaserEvents.on(Event.KNOCK_RESPONSE, this.handleKnockResponse, this)
+    phaserEvents.on(Event.DOOR_CHANGED, this.handleDoorChanged, this)
     this.events.once('shutdown', () => {
       phaserEvents.off(Event.SPOTLIGHT_CHANGED, this.handleSpotlight, this)
       phaserEvents.off(Event.KNOCK_RESPONSE, this.handleKnockResponse, this)
+      phaserEvents.off(Event.DOOR_CHANGED, this.handleDoorChanged, this)
     })
   }
 
@@ -656,6 +751,8 @@ export default class Game extends Phaser.Scene {
     otherPlayer.setCustomStatus(newPlayer.statusEmoji, newPlayer.statusText)
     this.otherPlayers.add(otherPlayer)
     this.otherPlayerMap.set(id, otherPlayer)
+    this.otherFloors.set(id, (newPlayer as any).floor ?? 1)
+    this.applyFloorFor(id) // hide players who aren't on my floor
   }
 
   // function to remove the player who left from the otherPlayer group
@@ -678,11 +775,18 @@ export default class Game extends Phaser.Scene {
 
   // function to update target position upon receiving player updates
   private handlePlayerUpdated(field: string, value: number | string, id: string) {
+    if (field === 'floor') {
+      this.otherFloors.set(id, Number(value))
+      this.applyFloorFor(id)
+      return
+    }
     const otherPlayer = this.otherPlayerMap.get(id)
     otherPlayer?.updateOtherPlayer(field, value)
   }
 
   private handlePlayersOverlap(myPlayer, otherPlayer) {
+    // Don't open a voice/video call to someone on another floor.
+    if (!this.onMyFloor(otherPlayer.playerId)) return
     otherPlayer.makeCall(myPlayer, this.network?.webRTC)
   }
 
@@ -737,7 +841,8 @@ export default class Game extends Phaser.Scene {
       if (this.voiceZone) {
         this.voiceZone.setPosition(this.myPlayer.x, this.myPlayer.y)
         let someoneInRange = false
-        this.otherPlayerMap.forEach((op) => {
+        this.otherPlayerMap.forEach((op, id) => {
+          if (!this.onMyFloor(id)) return // different floor → not in earshot
           const d = Phaser.Math.Distance.Between(this.myPlayer.x, this.myPlayer.y, op.x, op.y)
           if (d <= VOICE_ZONE_RADIUS) someoneInRange = true
         })
