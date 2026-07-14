@@ -201,6 +201,7 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   destroy(fromScene?: boolean) {
+    clearTimeout(this.timeoutID) // don't let a pending dialog-bubble timer fire after teardown
     this.shadow?.destroy()
     this.statusRing?.destroy()
     super.destroy(fromScene)

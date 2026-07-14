@@ -216,6 +216,8 @@ export default class Game extends Phaser.Scene {
       callback: async () => {
         try {
           const d = await getMyDesk(WORKSPACE_ID)
+          // scene may have shut down while the request was in flight
+          if (!this.scene.isActive() || !this.myPlayer) return
           const key = this.statusKey(d.status, d.statusEmoji, d.statusCustomText)
           if (key === this.lastStatusKey) return
           this.lastStatusKey = key
@@ -274,6 +276,8 @@ export default class Game extends Phaser.Scene {
 
     this.buildVignette()
     this.scale.on('resize', this.buildVignette, this)
+    // remove the global-ScaleManager listener when this scene tears down
+    this.events.once('shutdown', () => this.scale.off('resize', this.buildVignette, this))
   }
 
   // A radial-gradient vignette fixed to the camera adds atmosphere/depth.
