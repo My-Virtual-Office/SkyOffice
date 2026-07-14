@@ -82,6 +82,13 @@ export default class MyPlayer extends Player {
         // if press E in front of selected chair
         if (Phaser.Input.Keyboard.JustDown(keyE) && item?.itemType === ItemType.CHAIR) {
           const chairItem = item as Chair
+          // Reserved-desk guard: can't sit at another member's claimed desk.
+          const reservedBy = (this.scene as any).reservedDeskAt?.(chairItem.x, chairItem.y)
+          if (reservedBy) {
+            chairItem.clearDialogBox()
+            chairItem.setDialogBox(`${reservedBy}'s desk — reserved`)
+            return
+          }
           /**
            * move player to the chair and play sit animation
            * a delay is called to wait for player movement (from previous velocity) to end

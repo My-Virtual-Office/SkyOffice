@@ -137,3 +137,29 @@ export function getMapObjects(workspaceId: number): Promise<MapObject[]> {
 export function getMyDesk(workspaceId: number): Promise<MyDesk> {
   return apiGet<MyDesk>(`/api/workspace/${workspaceId}/desks/me`)
 }
+
+export interface WorkspaceDesk {
+  id: number
+  userId: number
+  fullName: string
+  positionX: number
+  positionY: number
+}
+
+/** All members' desks (with claimed positions) — used to reserve desks in the office. */
+export async function getWorkspaceDesks(workspaceId: number): Promise<WorkspaceDesk[]> {
+  const page = await apiGet<{ content: WorkspaceDesk[] }>(
+    `/api/workspace/${workspaceId}/desks?page=0&size=100`,
+  )
+  return page.content ?? []
+}
+
+/** Claim/move my desk to (x, y) so others can't sit there. */
+export async function claimDesk(workspaceId: number, deskId: number, x: number, y: number): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/workspace/${workspaceId}/desks/${deskId}/position`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ positionX: Math.round(x), positionY: Math.round(y) }),
+  })
+  if (!res.ok) throw new ApiError(res.status, `claim desk failed: HTTP ${res.status}`)
+}

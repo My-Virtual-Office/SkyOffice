@@ -196,6 +196,7 @@ export default function OfficeHUD() {
   }, [open])
 
   const goToDesk = () => gameScene()?.goToMyDesk?.()
+  const claimDeskHere = () => gameScene()?.claimMyDesk?.()
 
   const apply = async (status: string, useCustom: boolean) => {
     const em = useCustom ? emoji : ''
@@ -226,6 +227,10 @@ export default function OfficeHUD() {
       <DeskBtn onClick={goToDesk} title="Move your character to your desk">
         <HomeIcon style={{ fontSize: 18 }} /> Go to my desk
       </DeskBtn>
+
+      <StatusBtn dot="#7c5cf0" onClick={claimDeskHere} title="Reserve your current spot as your desk">
+        📌 Claim desk here
+      </StatusBtn>
 
       <div style={{ position: 'relative' }} ref={popRef}>
         <StatusBtn dot={colorOf(desk?.status)} onClick={() => setOpen((o) => !o)}>
