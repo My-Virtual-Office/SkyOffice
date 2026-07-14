@@ -5,6 +5,7 @@ import EmojiEmotionsIcon from '@mui/icons-material/EmojiEmotions'
 import CheckIcon from '@mui/icons-material/Check'
 
 import { API_BASE_URL, TOKEN, WORKSPACE_ID, getMyDesk, MyDesk } from '../services/Api'
+import { phaserEvents, Event } from '../events/EventCenter'
 
 const STATUS_OPTIONS = [
   { key: 'ACTIVE', label: 'Active', color: '#2bac76' },
@@ -173,6 +174,7 @@ export default function OfficeHUD() {
   const [open, setOpen] = useState(false)
   const [emoji, setEmoji] = useState('')
   const [text, setText] = useState('')
+  const [presenting, setPresenting] = useState(false)
   const popRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -185,6 +187,19 @@ export default function OfficeHUD() {
       })
       .catch(() => {})
   }, [])
+
+  useEffect(() => {
+    const onSpotlight = (sessionId: string) => {
+      const mine = sessionId && sessionId === gameScene()?.network?.mySessionId
+      setPresenting(!!mine)
+    }
+    phaserEvents.on(Event.SPOTLIGHT_CHANGED, onSpotlight)
+    return () => {
+      phaserEvents.off(Event.SPOTLIGHT_CHANGED, onSpotlight)
+    }
+  }, [])
+
+  const togglePresent = () => gameScene()?.network?.setSpotlight(!presenting)
 
   useEffect(() => {
     if (!open) return
@@ -230,6 +245,14 @@ export default function OfficeHUD() {
 
       <StatusBtn dot="#7c5cf0" onClick={claimDeskHere} title="Reserve your current spot as your desk">
         📌 Claim desk here
+      </StatusBtn>
+
+      <StatusBtn
+        dot={presenting ? '#e01e5a' : '#9aa0a6'}
+        onClick={togglePresent}
+        title="Broadcast yourself to everyone in the office"
+      >
+        {presenting ? '⏹ Stop presenting' : '🔴 Present'}
       </StatusBtn>
 
       <div style={{ position: 'relative' }} ref={popRef}>

@@ -14,6 +14,9 @@ import OfficeHUD from './components/OfficeHUD'
 import Roster from './components/Roster'
 import EmoteBar from './components/EmoteBar'
 import PresenceToasts from './components/PresenceToasts'
+import SpotlightBanner from './components/SpotlightBanner'
+import RoomBanner from './components/RoomBanner'
+import KnockToasts from './components/KnockToasts'
 
 const Backdrop = styled.div`
   position: absolute;
@@ -43,6 +46,9 @@ function App() {
           <Roster />
           <EmoteBar />
           <PresenceToasts />
+          <SpotlightBanner />
+          <RoomBanner />
+          <KnockToasts />
           <Chat />
           {/* Render VideoConnectionDialog if user is not connected to a webcam. */}
           {!videoConnected && <VideoConnectionDialog />}

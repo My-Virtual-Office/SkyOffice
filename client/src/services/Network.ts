@@ -212,6 +212,22 @@ export default class Network {
       phaserEvents.emit(Event.PLAYER_REACTION, clientId, emoji)
     })
 
+    // spotlight/broadcast: exactly one presenter at a time (or '' for nobody). Sent to everyone
+    // on toggle and to each client on join so late joiners see an active spotlight.
+    this.room.onMessage(Message.SPOTLIGHT, ({ sessionId, name }) => {
+      phaserEvents.emit(Event.SPOTLIGHT_CHANGED, sessionId, name)
+    })
+
+    // knock-to-enter: someone is knocking on a private room I'm inside.
+    this.room.onMessage(Message.KNOCK, ({ fromId, fromName, zoneName }) => {
+      phaserEvents.emit(Event.KNOCK_REQUEST, fromId, fromName, zoneName)
+    })
+
+    // knock-to-enter: an occupant answered my knock.
+    this.room.onMessage(Message.KNOCK_RESPONSE, ({ fromName, zoneName, accepted }) => {
+      phaserEvents.emit(Event.KNOCK_RESPONSE, fromName, zoneName, accepted)
+    })
+
     // when a peer disconnects with myPeer
     this.room.onMessage(Message.DISCONNECT_STREAM, (clientId: string) => {
       this.webRTC?.deleteOnCalledVideoStream(clientId)
@@ -295,6 +311,21 @@ export default class Network {
 
   onReaction(callback: (clientId: string, emoji: string) => void, context?: any) {
     phaserEvents.on(Event.PLAYER_REACTION, callback, context)
+  }
+
+  // Toggle spotlight/broadcast on myself (true) or release it (false).
+  setSpotlight(on: boolean) {
+    this.room?.send(Message.SPOTLIGHT, { on })
+  }
+
+  // Knock on a private room; occupants get a KNOCK_REQUEST with my name + the zone.
+  knock(zoneName: string, x: number, y: number, w: number, h: number) {
+    this.room?.send(Message.KNOCK, { zoneName, x, y, w, h })
+  }
+
+  // Answer a knock (as an occupant): admit/decline the knocker.
+  respondKnock(toId: string, zoneName: string, accepted: boolean) {
+    this.room?.send(Message.KNOCK_RESPONSE, { toId, zoneName, accepted })
   }
 
   // method to send ready-to-connect signal to Colyseus server

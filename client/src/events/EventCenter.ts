@@ -15,4 +15,9 @@ export enum Event {
   ITEM_USER_REMOVED = 'item-user-removed',
   UPDATE_DIALOG_BUBBLE = 'update-dialog-bubble',
   PLAYER_REACTION = 'player-reaction',
+  // Rooms / spotlight / knock-to-enter
+  ROOM_CHANGED = 'room-changed',
+  SPOTLIGHT_CHANGED = 'spotlight-changed',
+  KNOCK_REQUEST = 'knock-request',
+  KNOCK_RESPONSE = 'knock-response',
 }
