@@ -48,14 +48,32 @@ export const ZONE_STYLE: Record<string, { color: number; label: string; knock: b
 }
 const zoneStyle = (type: string) => ZONE_STYLE[type] || ZONE_STYLE.OPEN
 
-// Sensible starting rooms mapped onto the bundled office (whiteboards up top, computers lower-right,
-// vending machine top-left). Admins can reposition these with the layout editor; they persist.
-const DEFAULT_ZONES: OfficeZone[] = [
-  { name: 'Meeting Room', type: 'MEETING_ROOM', x: 460, y: 60, w: 500, h: 420 },
-  { name: 'Collaboration', type: 'TEAM', x: 912, y: 512, w: 300, h: 320 },
-  { name: 'Lounge', type: 'SOCIAL', x: 250, y: 120, w: 260, h: 220 },
-  { name: 'Focus Room', type: 'FOCUS_AREA', x: 200, y: 560, w: 330, h: 300 },
-]
+// Each of the three floors has its OWN distinct layout, so going up/down the stairs lands you in a
+// genuinely different space. Floor 1 is the shared/editable ground floor (also persisted to the
+// backend); floors 2 & 3 are themed (Focus & Meetings / Social & Team) and persist per-floor locally.
+const FLOOR_ZONES: Record<number, OfficeZone[]> = {
+  1: [
+    { name: 'Meeting Room', type: 'MEETING_ROOM', x: 460, y: 60, w: 500, h: 420 },
+    { name: 'Collaboration', type: 'TEAM', x: 912, y: 512, w: 300, h: 320 },
+    { name: 'Lounge', type: 'SOCIAL', x: 250, y: 120, w: 260, h: 220 },
+    { name: 'Focus Room', type: 'FOCUS_AREA', x: 200, y: 560, w: 330, h: 300 },
+  ],
+  // Floor 2 — Focus & Meetings: quiet deep-work rooms on the left, boardroom + huddle on the right.
+  2: [
+    { name: 'Deep Work', type: 'FOCUS_AREA', x: 210, y: 80, w: 370, h: 330 },
+    { name: 'Quiet Zone', type: 'FOCUS_AREA', x: 210, y: 470, w: 370, h: 330 },
+    { name: 'Boardroom', type: 'MEETING_ROOM', x: 700, y: 90, w: 470, h: 380 },
+    { name: 'Huddle', type: 'MEETING_ROOM', x: 760, y: 520, w: 320, h: 280 },
+  ],
+  // Floor 3 — Social & Team: a big sky lounge and cafe up top, team hubs across the bottom.
+  3: [
+    { name: 'Sky Lounge', type: 'SOCIAL', x: 240, y: 80, w: 500, h: 360 },
+    { name: 'Cafe', type: 'SOCIAL', x: 820, y: 90, w: 350, h: 300 },
+    { name: 'Team Hub', type: 'TEAM', x: 240, y: 490, w: 430, h: 320 },
+    { name: 'Collab Corner', type: 'TEAM', x: 760, y: 450, w: 410, h: 360 },
+  ],
+}
+const DEFAULT_ZONES: OfficeZone[] = FLOOR_ZONES[1]
 
 export default class Game extends Phaser.Scene {
   network!: Network
@@ -77,8 +95,9 @@ export default class Game extends Phaser.Scene {
   private lastStatusKey = ''
   private reservedDesks: { x: number; y: number; name: string }[] = []
   private keyK!: Phaser.Input.Keyboard.Key
-  // Rooms / zones
+  // Rooms / zones (each floor keeps its own set; `zones` points at the current floor's).
   private zones: OfficeZone[] = []
+  private floorZones: Record<number, OfficeZone[]> = {}
   private zoneGraphics?: Phaser.GameObjects.Graphics
   private zoneLabels: Phaser.GameObjects.Text[] = []
   private currentZone: OfficeZone | null = null
@@ -273,20 +292,49 @@ export default class Game extends Phaser.Scene {
 
   // Load room zones (admin-defined, persisted in the backend layout); fall back to sensible
   // defaults on the bundled map. Only pixel-scale zones are trusted (guards legacy tile-unit data).
+  private floorZonesKey(f: number) {
+    return `office:zones:${WORKSPACE_ID}:floor${f}`
+  }
+  private loadLocalFloor(f: number): OfficeZone[] | null {
+    try {
+      const raw = localStorage.getItem(this.floorZonesKey(f))
+      if (!raw) return null
+      const arr = JSON.parse(raw)
+      if (Array.isArray(arr) && arr.length &&
+          arr.every((z) => typeof z?.x === 'number' && typeof z?.w === 'number')) {
+        return arr.map((z) => ({ name: z.name, type: z.type, x: z.x, y: z.y, w: z.w, h: z.h }))
+      }
+    } catch { /* ignore malformed cache */ }
+    return null
+  }
+  // Floor 1 is shared via the backend; floors 2 & 3 persist per-floor in the browser.
+  private persistCurrentFloor() {
+    this.floorZones[this.floor] = this.zones
+    if (this.floor !== 1) {
+      try { localStorage.setItem(this.floorZonesKey(this.floor), JSON.stringify(this.zones)) } catch { /* ignore */ }
+    }
+  }
+
   private async loadZones() {
-    let zones = DEFAULT_ZONES
+    // Floor 1 — the shared ground floor: backend layout if any, else the built-in default.
+    let floor1: OfficeZone[] = FLOOR_ZONES[1].map((z) => ({ ...z }))
     try {
       const layout = await getLayout(WORKSPACE_ID)
       const backend = (layout.zones || [])
         .filter((z) => z.width > 64 && z.height > 64) // pixel-scale only
         .map((z) => ({ name: z.name, type: z.type, x: z.x, y: z.y, w: z.width, h: z.height }))
-      if (backend.length) zones = backend
+      if (backend.length) floor1 = backend
     } catch {
       /* backend layout optional — use defaults */
     }
+    this.floorZones[1] = floor1
+    // Floors 2 & 3 — themed, editable, remembered locally per floor.
+    this.floorZones[2] = this.loadLocalFloor(2) || FLOOR_ZONES[2].map((z) => ({ ...z }))
+    this.floorZones[3] = this.loadLocalFloor(3) || FLOOR_ZONES[3].map((z) => ({ ...z }))
     if (!this.scene.isActive()) return
-    this.zones = zones
+    this.zones = this.floorZones[this.floor] || floor1
     this.drawZones()
+    this.drawDoors()
   }
 
   // Paint each zone as a soft translucent rectangle with a floating label.
@@ -385,8 +433,14 @@ export default class Game extends Phaser.Scene {
   changeFloor(n: number) {
     if (n === this.floor || n < 1 || n > 3) return
     this.floor = n
+    // Swap to this floor's own layout (each floor is a different space) and repaint it.
+    this.zones = this.floorZones[n] || (this.floorZones[n] = FLOOR_ZONES[n].map((z) => ({ ...z })))
+    this.currentZone = null
     this.network.setFloor(n)
     this.otherPlayerMap.forEach((_op, id) => this.applyFloorFor(id))
+    this.drawZones()
+    this.drawDoors()
+    if (this.editMode) this.buildEditHandles()
     this.cameras.main.flash(240, 20, 30, 45)
     phaserEvents.emit(Event.FLOOR_CHANGED, n)
   }
@@ -623,9 +677,10 @@ export default class Game extends Phaser.Scene {
     return { x: Math.round(cx - 120), y: Math.round(cy - 90) }
   }
 
-  // Replace the rooms and repaint (live preview while the admin edits).
+  // Replace the CURRENT floor's rooms and repaint (live preview while the admin edits).
   setZones(zones: OfficeZone[]) {
     this.zones = zones.map((z) => ({ ...z }))
+    this.persistCurrentFloor()
     this.drawZones()
     if (this.editMode) this.buildEditHandles()
   }
@@ -668,6 +723,7 @@ export default class Game extends Phaser.Scene {
         this.drawZones()
         phaserEvents.emit(Event.ZONES_EDITED, this.getZones())
       })
+      rect.on('dragend', () => this.persistCurrentFloor())
       grip.on('drag', (_p: Phaser.Input.Pointer, dragX: number, dragY: number) => {
         this.zones[i].w = Math.max(60, Math.round(dragX - this.zones[i].x))
         this.zones[i].h = Math.max(60, Math.round(dragY - this.zones[i].y))
@@ -676,7 +732,7 @@ export default class Game extends Phaser.Scene {
         phaserEvents.emit(Event.ZONES_EDITED, this.getZones())
       })
       // After a resize, rebuild so the move handle's hit area matches the new size.
-      grip.on('dragend', () => this.buildEditHandles())
+      grip.on('dragend', () => { this.persistCurrentFloor(); this.buildEditHandles() })
 
       this.editHandles.push(rect, grip)
     })

@@ -225,16 +225,22 @@ const Foot = styled.div`
 export default function LayoutEditor({ onClose }: { onClose: () => void }) {
   const [zones, setZones] = useState<Zone[]>([])
   const [saving, setSaving] = useState(false)
+  const [floor, setFloor] = useState<number>(() => gameScene()?.currentFloor?.() ?? 1)
 
   // Enter edit mode + load current rooms on open; leave edit mode on close.
+  // Editing follows the floor you're on — each floor has its own layout.
   useEffect(() => {
     const scene = gameScene()
     scene?.setEditMode?.(true)
     setZones(scene?.getZones?.() || [])
+    setFloor(scene?.currentFloor?.() ?? 1)
     const onDrag = (updated: Zone[]) => setZones(updated) // Phaser drag → sync the form
+    const onFloor = (n: number) => { setFloor(n); setZones(gameScene()?.getZones?.() || []) }
     phaserEvents.on(Event.ZONES_EDITED, onDrag)
+    phaserEvents.on(Event.FLOOR_CHANGED, onFloor)
     return () => {
       phaserEvents.off(Event.ZONES_EDITED, onDrag)
+      phaserEvents.off(Event.FLOOR_CHANGED, onFloor)
       gameScene()?.setEditMode?.(false)
     }
   }, [])
@@ -260,15 +266,21 @@ export default function LayoutEditor({ onClose }: { onClose: () => void }) {
   const save = async () => {
     setSaving(true)
     try {
-      const payload: ZoneEdit[] = zones.map((z) => ({
-        type: z.type,
-        name: z.name,
-        x: z.x,
-        y: z.y,
-        width: z.w,
-        height: z.h,
-      }))
-      await saveZones(WORKSPACE_ID, payload)
+      if (floor === 1) {
+        // Ground floor is shared across everyone — persist it to the backend.
+        const payload: ZoneEdit[] = zones.map((z) => ({
+          type: z.type,
+          name: z.name,
+          x: z.x,
+          y: z.y,
+          width: z.w,
+          height: z.h,
+        }))
+        await saveZones(WORKSPACE_ID, payload)
+      } else {
+        // Upper floors persist locally per floor (already stored on drag/apply); ensure the latest.
+        gameScene()?.setZones?.(zones)
+      }
       gameScene()?.setEditMode?.(false)
       onClose()
     } catch (e: any) {
@@ -290,8 +302,12 @@ export default function LayoutEditor({ onClose }: { onClose: () => void }) {
     <Panel>
       <Head>
         <div>
-          <h3>Edit rooms</h3>
-          <div className="sub">Drag rooms in the office · admins only</div>
+          <h3>Edit rooms · Floor {floor}</h3>
+          <div className="sub">
+            {floor === 1
+              ? 'Ground floor · shared with everyone'
+              : `Floor ${floor} · this floor's own layout`} · admins only
+          </div>
         </div>
         <button onClick={onClose} title="Close">
           <CloseIcon />
