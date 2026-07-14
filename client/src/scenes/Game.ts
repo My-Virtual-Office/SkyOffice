@@ -98,6 +98,10 @@ export default class Game extends Phaser.Scene {
   // Rooms / zones (each floor keeps its own set; `zones` points at the current floor's).
   private zones: OfficeZone[] = []
   private floorZones: Record<number, OfficeZone[]> = {}
+  // Map visuals we re-theme per floor so each floor looks like a different space.
+  private groundLayer?: Phaser.Tilemaps.TilemapLayer
+  private tintTargets: Phaser.Physics.Arcade.StaticGroup[] = []
+  private decorGroups: Record<string, Phaser.Physics.Arcade.StaticGroup> = {}
   private zoneGraphics?: Phaser.GameObjects.Graphics
   private zoneLabels: Phaser.GameObjects.Text[] = []
   private currentZone: OfficeZone | null = null
@@ -171,6 +175,7 @@ export default class Game extends Phaser.Scene {
     const FloorAndGround = this.map.addTilesetImage('FloorAndGround', 'tiles_wall')
     const groundLayer = this.map.createLayer('Ground', FloorAndGround)
     groundLayer.setCollisionByProperty({ collides: true })
+    this.groundLayer = groundLayer
 
     // Identity (name + avatar) comes from the user's desk; spawn at the claimed desk if any.
     const avatar = this.desk.avatarCharacter.toLowerCase()
@@ -217,12 +222,18 @@ export default class Game extends Phaser.Scene {
     })
 
     // Walls (the rooms) and the rest of the furniture/decoration.
-    this.addGroupFromTiled('Wall', 'tiles_wall', 'FloorAndGround', false)
-    this.addGroupFromTiled('Objects', 'office', 'Modern_Office_Black_Shadow', false)
-    this.addGroupFromTiled('ObjectsOnCollide', 'office', 'Modern_Office_Black_Shadow', true)
-    this.addGroupFromTiled('GenericObjects', 'generic', 'Generic', false)
-    this.addGroupFromTiled('GenericObjectsOnCollide', 'generic', 'Generic', true)
-    this.addGroupFromTiled('Basement', 'basement', 'Basement', true)
+    const wall = this.addGroupFromTiled('Wall', 'tiles_wall', 'FloorAndGround', false)
+    const objects = this.addGroupFromTiled('Objects', 'office', 'Modern_Office_Black_Shadow', false)
+    const objectsC = this.addGroupFromTiled('ObjectsOnCollide', 'office', 'Modern_Office_Black_Shadow', true)
+    const generic = this.addGroupFromTiled('GenericObjects', 'generic', 'Generic', false)
+    const genericC = this.addGroupFromTiled('GenericObjectsOnCollide', 'generic', 'Generic', true)
+    const basement = this.addGroupFromTiled('Basement', 'basement', 'Basement', true)
+
+    // Keep handles so we can recolour the whole environment per floor. The two decorative
+    // (non-colliding) furniture groups get hidden on some floors so each floor reads differently.
+    this.tintTargets = [wall, objects, objectsC, generic, genericC, basement, chairs, vendingMachines]
+    this.decorGroups = { Objects: objects, GenericObjects: generic }
+    this.applyFloorTheme(this.floor)
 
     this.otherPlayers = this.physics.add.group({ classType: OtherPlayer })
 
@@ -430,6 +441,17 @@ export default class Game extends Phaser.Scene {
   }
 
   // Move to another floor (from the floor selector or the stairs). Others on other floors vanish.
+  // Give each floor a distinct look on the shared map: recolour the floor + furniture and hide
+  // some decorative furniture, so the three floors don't feel identical.
+  private applyFloorTheme(floor: number) {
+    const tint = floor === 2 ? 0x9fc0ff : floor === 3 ? 0xffcf9c : 0xffffff
+    this.groundLayer?.forEachTile((t) => { t.tint = tint })
+    this.tintTargets.forEach((g) => g.getChildren().forEach((c) => (c as any).setTint?.(tint)))
+    // Floor 2 (Focus) is sparse — hide the office decor; Floor 3 (Social) swaps out the generic decor.
+    this.decorGroups.Objects?.getChildren().forEach((c) => (c as any).setVisible?.(floor !== 2))
+    this.decorGroups.GenericObjects?.getChildren().forEach((c) => (c as any).setVisible?.(floor !== 3))
+  }
+
   changeFloor(n: number) {
     if (n === this.floor || n < 1 || n > 3) return
     this.floor = n
@@ -438,6 +460,7 @@ export default class Game extends Phaser.Scene {
     this.currentZone = null
     this.network.setFloor(n)
     this.otherPlayerMap.forEach((_op, id) => this.applyFloorFor(id))
+    this.applyFloorTheme(n)
     this.drawZones()
     this.drawDoors()
     if (this.editMode) this.buildEditHandles()
@@ -937,7 +960,7 @@ export default class Game extends Phaser.Scene {
     key: string,
     tilesetName: string,
     collidable: boolean
-  ) {
+  ): Phaser.Physics.Arcade.StaticGroup {
     const group = this.physics.add.staticGroup()
     const objectLayer = this.map.getObjectLayer(objectLayerName)
     objectLayer.objects.forEach((object) => {
@@ -949,6 +972,7 @@ export default class Game extends Phaser.Scene {
     })
     if (this.myPlayer && collidable)
       this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], group)
+    return group
   }
 
   private handleItemSelectorOverlap(playerSelector, selectionItem) {
