@@ -195,10 +195,11 @@ export default class Game extends Phaser.Scene {
     this.network.readyToConnect()
     store.dispatch(setLoggedIn(true))
 
-    // Where "Go to my desk" sends the player (falls back to the lobby spawn).
+    // Where "Go to my desk" sends the player. Desks without an assigned position
+    // (0/undefined) fall back to the lobby spawn rather than the map corner.
     this.deskPos = {
-      x: this.desk.positionX ?? 705,
-      y: this.desk.positionY ?? 500,
+      x: this.desk.positionX || 705,
+      y: this.desk.positionY || 500,
     }
 
     this.addAtmosphere()
