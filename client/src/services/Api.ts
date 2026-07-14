@@ -163,3 +163,59 @@ export async function claimDesk(workspaceId: number, deskId: number, x: number, 
   })
   if (!res.ok) throw new ApiError(res.status, `claim desk failed: HTTP ${res.status}`)
 }
+
+/** An editable office room (world-pixel coords) used by the admin layout editor. */
+export interface ZoneEdit {
+  type: string // MEETING_ROOM | FOCUS_AREA | SOCIAL | TEAM | OPEN
+  name: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * Persist the office's rooms (ADMIN only). PUT /layout is a full replace, so we GET the current
+ * layout, swap in the edited zones, and echo everything else back. Layer `data` is a JSON string
+ * on the wire but getLayout() parses it to a number[], so re-stringify before sending.
+ * Retries once on a 409 (a concurrent admin bumped the version).
+ */
+export async function saveZones(workspaceId: number, zones: ZoneEdit[]): Promise<Layout> {
+  const put = async () => {
+    const layout = await getLayout(workspaceId)
+    const body = {
+      expectedVersion: layout.layoutVersion,
+      tileSize: layout.tileSize,
+      mapWidth: layout.mapWidth,
+      mapHeight: layout.mapHeight,
+      mapGeometry: null,
+      tilesets: layout.tilesets,
+      layers: layout.layers.map((l) => ({
+        name: l.name,
+        layerIndex: l.layerIndex,
+        collides: l.collides,
+        data: typeof (l.data as unknown) === 'string' ? l.data : JSON.stringify(l.data),
+      })),
+      zones: zones.map((z) => ({
+        type: z.type,
+        name: z.name.trim() || 'Room',
+        x: Math.round(z.x),
+        y: Math.round(z.y),
+        width: Math.round(z.width),
+        height: Math.round(z.height),
+        voiceRoomId: null,
+        proximityRadius: null,
+      })),
+      spawnPoints: layout.spawnPoints,
+    }
+    return fetch(`${API_BASE_URL}/api/workspace/${workspaceId}/layout`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+  let res = await put()
+  if (res.status === 409) res = await put() // stale version — refetch and retry once
+  if (!res.ok) throw new ApiError(res.status, `save layout failed: HTTP ${res.status}`)
+  return getLayout(workspaceId)
+}

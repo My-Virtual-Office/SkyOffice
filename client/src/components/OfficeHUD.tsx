@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import ReactDOM from 'react-dom'
 import styled from 'styled-components'
 import HomeIcon from '@mui/icons-material/Home'
 import EmojiEmotionsIcon from '@mui/icons-material/EmojiEmotions'
@@ -6,6 +7,7 @@ import CheckIcon from '@mui/icons-material/Check'
 
 import { API_BASE_URL, TOKEN, WORKSPACE_ID, getMyDesk, MyDesk } from '../services/Api'
 import { phaserEvents, Event } from '../events/EventCenter'
+import LayoutEditor from './LayoutEditor'
 
 const STATUS_OPTIONS = [
   { key: 'ACTIVE', label: 'Active', color: '#2bac76' },
@@ -175,7 +177,9 @@ export default function OfficeHUD() {
   const [emoji, setEmoji] = useState('')
   const [text, setText] = useState('')
   const [presenting, setPresenting] = useState(false)
+  const [editorOpen, setEditorOpen] = useState(false)
   const popRef = useRef<HTMLDivElement>(null)
+  const isAdmin = desk?.role === 'ADMIN' || desk?.role === 'OWNER'
 
   useEffect(() => {
     if (!WORKSPACE_ID) return
@@ -254,6 +258,22 @@ export default function OfficeHUD() {
       >
         {presenting ? '⏹ Stop presenting' : '🔴 Present'}
       </StatusBtn>
+
+      {isAdmin && (
+        <StatusBtn
+          dot="#ffd24a"
+          onClick={() => setEditorOpen((o) => !o)}
+          title="Add, move, and rename rooms (admins only)"
+        >
+          🛠 Edit rooms
+        </StatusBtn>
+      )}
+
+      {editorOpen &&
+        ReactDOM.createPortal(
+          <LayoutEditor onClose={() => setEditorOpen(false)} />,
+          document.body
+        )}
 
       <div style={{ position: 'relative' }} ref={popRef}>
         <StatusBtn dot={colorOf(desk?.status)} onClick={() => setOpen((o) => !o)}>
