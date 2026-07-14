@@ -10,7 +10,7 @@ const FLOORS = [1, 2, 3]
 const Wrap = styled.div`
   position: absolute;
   top: 16px;
-  right: 16px;
+  left: 16px;
   z-index: 41;
   display: flex;
   align-items: center;
