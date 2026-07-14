@@ -14,7 +14,7 @@ import MyPlayer from '../characters/MyPlayer'
 import OtherPlayer from '../characters/OtherPlayer'
 import PlayerSelector from '../characters/PlayerSelector'
 import Network from '../services/Network'
-import { MyDesk } from '../services/Api'
+import { MyDesk, getMyDesk, WORKSPACE_ID } from '../services/Api'
 import { IPlayer } from '../../../types/IOfficeState'
 import { PlayerBehavior } from '../../../types/PlayerBehavior'
 import { ItemType } from '../../../types/Items'
@@ -42,6 +42,8 @@ export default class Game extends Phaser.Scene {
   private desk!: MyDesk
   private vignette?: Phaser.GameObjects.Image
   private voiceZone?: Phaser.GameObjects.Arc
+  private deskPos = { x: 705, y: 500 }
+  private lastStatusKey = ''
 
   constructor() {
     super('game')
@@ -188,17 +190,64 @@ export default class Game extends Phaser.Scene {
     this.registerKeys()
     this.myPlayer.setPlayerName(this.desk.fullName)
     this.myPlayer.setPlayerTexture(avatar)
+    this.myPlayer.setStatusColor(this.desk.status || 'ACTIVE')
+    this.myPlayer.setCustomStatus(this.desk.statusEmoji, this.desk.statusCustomText)
     this.network.readyToConnect()
     store.dispatch(setLoggedIn(true))
 
+    // Where "Go to my desk" sends the player (falls back to the lobby spawn).
+    this.deskPos = {
+      x: this.desk.positionX ?? 705,
+      y: this.desk.positionY ?? 500,
+    }
+
     this.addAtmosphere()
+    this.startStatusSync()
+  }
+
+  // Poll my desk so a status changed in the web app reflects live in the office.
+  private startStatusSync() {
+    this.lastStatusKey = this.statusKey(this.desk.status, this.desk.statusEmoji, this.desk.statusCustomText)
+    this.time.addEvent({
+      delay: 8000,
+      loop: true,
+      callback: async () => {
+        try {
+          const d = await getMyDesk(WORKSPACE_ID)
+          const key = this.statusKey(d.status, d.statusEmoji, d.statusCustomText)
+          if (key === this.lastStatusKey) return
+          this.lastStatusKey = key
+          this.myPlayer.setStatusColor(d.status || 'ACTIVE')
+          this.myPlayer.setCustomStatus(d.statusEmoji, d.statusCustomText)
+          this.network.updateStatus(d.status || 'ACTIVE', d.statusEmoji || '', d.statusCustomText || '')
+        } catch {
+          /* transient — try again next tick */
+        }
+      },
+    })
+  }
+
+  private statusKey(status?: string, emoji?: string, text?: string) {
+    return `${status || 'ACTIVE'}|${emoji || ''}|${text || ''}`
+  }
+
+  // Teleport the player back to their desk (invoked from the office HUD).
+  goToMyDesk() {
+    if (!this.myPlayer) return
+    const { x, y } = this.deskPos
+    this.myPlayer.setPosition(x, y)
+    this.myPlayer.setVelocity(0, 0)
+    this.myPlayer.playerContainer.setPosition(x, y - 30)
+    this.myPlayer.setDepth(y)
+    this.network.updatePlayer(x, y, this.myPlayer.anims.currentAnim.key)
+    this.cameras.main.flash(220, 20, 30, 45)
   }
 
   // Depth + polish: a proximity voice ring on the floor and a camera vignette.
   private addAtmosphere() {
     this.voiceZone = this.add
-      .circle(this.myPlayer.x, this.myPlayer.y, VOICE_ZONE_RADIUS, 0x5b8def, 0.05)
-      .setStrokeStyle(2, 0x5b8def, 0.5)
+      .circle(this.myPlayer.x, this.myPlayer.y, VOICE_ZONE_RADIUS, 0x5b8def, 0.015)
+      .setStrokeStyle(1.5, 0x5b8def, 0.16)
       .setDepth(1)
 
     this.buildVignette()
@@ -290,6 +339,8 @@ export default class Game extends Phaser.Scene {
     // Their avatar comes from their anim key (e.g. "lucy_idle_down"); default to adam.
     const texture = newPlayer.anim?.split('_')[0] || 'adam'
     const otherPlayer = this.add.otherPlayer(newPlayer.x, newPlayer.y, texture, id, newPlayer.name)
+    otherPlayer.setStatusColor(newPlayer.status)
+    otherPlayer.setCustomStatus(newPlayer.statusEmoji, newPlayer.statusText)
     this.otherPlayers.add(otherPlayer)
     this.otherPlayerMap.set(id, otherPlayer)
   }

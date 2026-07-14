@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { PlayerBehavior } from '../../../types/PlayerBehavior'
+import { statusColor } from '../utils/status'
 /**
  * shifting distance for sitting animation
  * format: direction: [xShift, yShift, depthShift]
@@ -21,6 +22,12 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
   playerContainer: Phaser.GameObjects.Container
   // soft ground shadow that grounds the sprite (gives a sense of depth)
   protected shadow?: Phaser.GameObjects.Ellipse
+  // colored presence ring at the feet reflecting the player's status
+  protected statusRing?: Phaser.GameObjects.Arc
+  // floating custom-status label above the head ("🍔 lunch", etc.)
+  protected statusLabel?: Phaser.GameObjects.Text
+  private statusEmojiVal = ''
+  private statusTextVal = ''
   private playerDialogBubble: Phaser.GameObjects.Container
   private timeoutID?: number
 
@@ -44,6 +51,11 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     this.shadow = scene.add.ellipse(x, y + 18, 30, 12, 0x000000, 0.22)
     this.shadow.setDepth(this.y - 1)
 
+    // presence ring (status colour) framing the feet
+    this.statusRing = scene.add.circle(x, y + 18, 17)
+    this.statusRing.setStrokeStyle(3, statusColor('ACTIVE'), 0.9)
+    this.statusRing.setDepth(this.y - 1)
+
     this.playerContainer = this.scene.add.container(this.x, this.y - 30).setDepth(5000)
 
     // add dialogBubble to playerContainer
@@ -61,6 +73,18 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
       .setBackgroundColor('rgba(17,19,26,0.72)')
       .setOrigin(0.5)
     this.playerContainer.add(this.playerName)
+
+    // Floating custom-status label (hidden until a status is set).
+    this.statusLabel = this.scene.add
+      .text(0, -18, '')
+      .setFontFamily('Arial, sans-serif')
+      .setFontSize(11)
+      .setColor('#ffffff')
+      .setPadding(6, 2, 6, 3)
+      .setBackgroundColor('rgba(72,58,110,0.9)')
+      .setOrigin(0.5)
+      .setVisible(false)
+    this.playerContainer.add(this.statusLabel)
 
     this.scene.physics.world.enable(this.playerContainer)
     const playContainerBody = this.playerContainer.body as Phaser.Physics.Arcade.Body
@@ -114,18 +138,55 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     this.playerDialogBubble.removeAll(true)
   }
 
-  // Keep the ground shadow glued under the feet every frame. OtherPlayer overrides
-  // preUpdate but calls super.preUpdate, so both player types run this.
+  // Update the presence ring colour from a status string.
+  setStatusColor(status?: string) {
+    this.statusRing?.setStrokeStyle(3, statusColor(status), 0.9)
+  }
+
+  setStatusEmoji(emoji?: string) {
+    this.statusEmojiVal = emoji || ''
+    this.refreshStatusLabel()
+  }
+
+  setStatusText(text?: string) {
+    this.statusTextVal = text || ''
+    this.refreshStatusLabel()
+  }
+
+  setCustomStatus(emoji?: string, text?: string) {
+    this.statusEmojiVal = emoji || ''
+    this.statusTextVal = text || ''
+    this.refreshStatusLabel()
+  }
+
+  private refreshStatusLabel() {
+    if (!this.statusLabel) return
+    const content = `${this.statusEmojiVal} ${this.statusTextVal}`.trim()
+    if (!content) {
+      this.statusLabel.setVisible(false)
+      return
+    }
+    this.statusLabel.setText(content).setVisible(true)
+    this.statusLabel.setY(-this.playerName.height / 2 - this.statusLabel.height / 2 - 3)
+  }
+
+  // Keep the ground shadow + status ring glued under the feet every frame. OtherPlayer
+  // overrides preUpdate but calls super.preUpdate, so both player types run this.
   preUpdate(t: number, dt: number) {
     super.preUpdate(t, dt)
     if (this.shadow) {
       this.shadow.setPosition(this.x, this.y + 18)
       this.shadow.setDepth(this.y - 1)
     }
+    if (this.statusRing) {
+      this.statusRing.setPosition(this.x, this.y + 18)
+      this.statusRing.setDepth(this.y - 1)
+    }
   }
 
   destroy(fromScene?: boolean) {
     this.shadow?.destroy()
+    this.statusRing?.destroy()
     super.destroy(fromScene)
   }
 }

@@ -133,9 +133,16 @@ export class SkyOffice extends Room<OfficeState> {
     // Status change in-session → push to workspace-service presence (§2 status-change handler).
     this.onMessage(
       Message.UPDATE_PLAYER_STATUS,
-      (client, message: { status?: string; statusEmoji?: string }) => {
+      (client, message: { status?: string; statusEmoji?: string; statusText?: string }) => {
         const userId = this.sessionToUser.get(client.sessionId)
         if (userId === undefined) return
+        // Reflect the new status on the shared schema so every client sees it live.
+        const player = this.state.players.get(client.sessionId)
+        if (player) {
+          if (message.status) player.status = message.status
+          if (message.statusEmoji !== undefined) player.statusEmoji = message.statusEmoji
+          if (message.statusText !== undefined) player.statusText = message.statusText
+        }
         syncPresence(this.workspaceId, {
           userId,
           isOnline: true,
@@ -201,6 +208,9 @@ export class SkyOffice extends Room<OfficeState> {
     player.x = auth.spawnX
     player.y = auth.spawnY
     player.anim = `${auth.avatarCharacter.toLowerCase()}_idle_down`
+    player.status = auth.status || 'ACTIVE'
+    player.statusEmoji = auth.statusEmoji || ''
+    player.statusText = auth.statusCustomText || ''
     this.state.players.set(client.sessionId, player)
 
     this.sessionToUser.set(client.sessionId, auth.userId)
