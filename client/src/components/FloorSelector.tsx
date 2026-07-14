@@ -1,8 +1,9 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import styled from 'styled-components'
 import LayersIcon from '@mui/icons-material/Layers'
 
 import { gameScene } from '../utils/scene'
+import { phaserEvents, Event } from '../events/EventCenter'
 
 const FLOORS = [1, 2, 3]
 
@@ -52,6 +53,14 @@ const FloorBtn = styled.button<{ active: boolean }>`
 
 export default function FloorSelector() {
   const [floor, setFloor] = useState(1)
+  // Stairs (in-world) also change the floor — keep the selector in sync.
+  useEffect(() => {
+    const onFloor = (n: number) => setFloor(n)
+    phaserEvents.on(Event.FLOOR_CHANGED, onFloor)
+    return () => {
+      phaserEvents.off(Event.FLOOR_CHANGED, onFloor)
+    }
+  }, [])
   const go = (n: number) => {
     gameScene()?.changeFloor?.(n)
     setFloor(n)
