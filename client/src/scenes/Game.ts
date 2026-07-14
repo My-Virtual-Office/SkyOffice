@@ -397,6 +397,54 @@ export default class Game extends Phaser.Scene {
     }
   }
 
+  // ── Admin layout editor (rooms/zones) ────────────────────────────────────────────────────────
+
+  private editHandles: Phaser.GameObjects.Rectangle[] = []
+  private editMode = false
+
+  // The current rooms (a copy) so the React editor can populate its form.
+  getZones(): OfficeZone[] {
+    return this.zones.map((z) => ({ ...z }))
+  }
+
+  // Replace the rooms and repaint (live preview while the admin edits).
+  setZones(zones: OfficeZone[]) {
+    this.zones = zones.map((z) => ({ ...z }))
+    this.drawZones()
+    if (this.editMode) this.buildEditHandles()
+  }
+
+  // Enter/leave edit mode: in edit mode every room becomes drag-to-move.
+  setEditMode(on: boolean) {
+    this.editMode = on
+    if (on) this.buildEditHandles()
+    else {
+      this.editHandles.forEach((h) => h.destroy())
+      this.editHandles = []
+    }
+  }
+
+  private buildEditHandles() {
+    this.editHandles.forEach((h) => h.destroy())
+    this.editHandles = []
+    this.zones.forEach((z, i) => {
+      const rect = this.add
+        .rectangle(z.x + z.w / 2, z.y + z.h / 2, z.w, z.h, 0xffffff, 0.001)
+        .setStrokeStyle(2, 0xffd24a, 0.9)
+        .setDepth(2)
+        .setInteractive({ draggable: true, useHandCursor: true })
+      this.input.setDraggable(rect)
+      rect.on('drag', (_p: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+        rect.setPosition(dragX, dragY)
+        this.zones[i].x = dragX - z.w / 2
+        this.zones[i].y = dragY - z.h / 2
+        this.drawZones()
+        phaserEvents.emit(Event.ZONES_EDITED, this.getZones())
+      })
+      this.editHandles.push(rect)
+    })
+  }
+
   // Toggle my own spotlight (from the HUD).
   toggleSpotlight() {
     const on = this.spotlightId !== this.network.mySessionId

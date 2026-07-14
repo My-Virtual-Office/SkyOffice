@@ -20,4 +20,5 @@ export enum Event {
   SPOTLIGHT_CHANGED = 'spotlight-changed',
   KNOCK_REQUEST = 'knock-request',
   KNOCK_RESPONSE = 'knock-response',
+  ZONES_EDITED = 'zones-edited',
 }
