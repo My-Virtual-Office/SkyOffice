@@ -13,6 +13,7 @@ import MobileVirtualJoystick from './components/MobileVirtualJoystick'
 import OfficeHUD from './components/OfficeHUD'
 import Roster from './components/Roster'
 import EmoteBar from './components/EmoteBar'
+import PresenceToasts from './components/PresenceToasts'
 
 const Backdrop = styled.div`
   position: absolute;
@@ -41,6 +42,7 @@ function App() {
           <OfficeHUD />
           <Roster />
           <EmoteBar />
+          <PresenceToasts />
           <Chat />
           {/* Render VideoConnectionDialog if user is not connected to a webcam. */}
           {!videoConnected && <VideoConnectionDialog />}

@@ -213,7 +213,10 @@ export class SkyOffice extends Room<OfficeState> {
 
   onJoin(client: Client, _options: IWorkspaceJoinOptions, auth: JoinValidation) {
     const player = new Player()
-    player.name = auth.fullName
+    // A non-empty name is required: clients only create a sprite/roster entry when
+    // player.name is set, so an empty fullName would make this player invisible to
+    // everyone already in the room.
+    player.name = auth.fullName || `User ${auth.userId}`
     player.x = auth.spawnX
     player.y = auth.spawnY
     player.anim = `${auth.avatarCharacter.toLowerCase()}_idle_down`

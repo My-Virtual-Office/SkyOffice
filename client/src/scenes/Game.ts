@@ -189,7 +189,7 @@ export default class Game extends Phaser.Scene {
     // Desk-driven identity replaces the typed login dialog: set name/avatar, wire input, signal
     // readiness to the server, then reveal the in-game UI.
     this.registerKeys()
-    this.myPlayer.setPlayerName(this.desk.fullName)
+    this.myPlayer.setPlayerName(this.desk.fullName || `User ${this.desk.userId}`)
     this.myPlayer.setPlayerTexture(avatar)
     this.myPlayer.setStatusColor(this.desk.status || 'ACTIVE')
     this.myPlayer.setCustomStatus(this.desk.statusEmoji, this.desk.statusCustomText)
