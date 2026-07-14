@@ -22,4 +22,5 @@ export enum Event {
   KNOCK_RESPONSE = 'knock-response',
   ZONES_EDITED = 'zones-edited',
   DOOR_CHANGED = 'door-changed',
+  FLOOR_CHANGED = 'floor-changed',
 }

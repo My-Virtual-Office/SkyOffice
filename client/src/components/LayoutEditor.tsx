@@ -215,8 +215,10 @@ export default function LayoutEditor({ onClose }: { onClose: () => void }) {
     apply(next)
   }
 
-  const addZone = () =>
-    apply([...zones, { name: 'New Room', type: 'MEETING_ROOM', x: 520, y: 380, w: 240, h: 180 }])
+  const addZone = () => {
+    const p = gameScene()?.newRoomSpot?.(zones.length) || { x: 520, y: 380 }
+    apply([...zones, { name: 'New Room', type: 'MEETING_ROOM', x: p.x, y: p.y, w: 240, h: 180 }])
+  }
 
   const removeZone = (i: number) => apply(zones.filter((_, idx) => idx !== i))
 
@@ -234,10 +236,15 @@ export default function LayoutEditor({ onClose }: { onClose: () => void }) {
       await saveZones(WORKSPACE_ID, payload)
       gameScene()?.setEditMode?.(false)
       onClose()
-    } catch {
+    } catch (e: any) {
       setSaving(false)
+      const status = e?.status
       // eslint-disable-next-line no-alert
-      alert('Could not save the layout. Admins only — check your role and try again.')
+      alert(
+        status === 403
+          ? 'Only workspace admins/owners can save the office layout.'
+          : `Could not save the layout${status ? ` (HTTP ${status})` : ''}. Please try again.`,
+      )
     }
   }
 

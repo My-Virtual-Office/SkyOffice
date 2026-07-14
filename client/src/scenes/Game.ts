@@ -89,6 +89,13 @@ export default class Game extends Phaser.Scene {
   // Multiple floors: which floor I'm on; others on a different floor are hidden.
   private floor = 1
   private otherFloors = new Map<string, number>()
+  // Physical stairs: step on the "up"/"down" pad to change floors.
+  private floorPortals: { x: number; y: number; dir: 'up' | 'down' }[] = [
+    { x: 745, y: 655, dir: 'up' },
+    { x: 615, y: 655, dir: 'down' },
+  ]
+  private floorPortalObjs: Phaser.GameObjects.GameObject[] = []
+  private onPortalIdx: number | null = null
   // Spotlight / broadcast
   private spotlightId = ''
   private spotlightRing?: Phaser.GameObjects.Arc
@@ -259,6 +266,7 @@ export default class Game extends Phaser.Scene {
     this.loadReservedDesks()
     this.loadZones()
     this.registerRoomListeners()
+    this.drawFloorPortals()
   }
 
   // ── Rooms / zones ────────────────────────────────────────────────────────────────────────────
@@ -373,17 +381,67 @@ export default class Game extends Phaser.Scene {
     op.playerContainer?.setVisible(vis)
   }
 
-  // Move to another floor (from the floor selector). Others on other floors vanish.
+  // Move to another floor (from the floor selector or the stairs). Others on other floors vanish.
   changeFloor(n: number) {
-    if (n === this.floor) return
+    if (n === this.floor || n < 1 || n > 3) return
     this.floor = n
     this.network.setFloor(n)
     this.otherPlayerMap.forEach((_op, id) => this.applyFloorFor(id))
     this.cameras.main.flash(240, 20, 30, 45)
+    phaserEvents.emit(Event.FLOOR_CHANGED, n)
   }
 
   currentFloor() {
     return this.floor
+  }
+
+  // Draw the up/down stair pads with floating signs.
+  private drawFloorPortals() {
+    this.floorPortalObjs.forEach((o) => o.destroy())
+    this.floorPortalObjs = []
+    for (const p of this.floorPortals) {
+      const color = p.dir === 'up' ? 0x5b8def : 0x8b5cf6
+      const pad = this.add
+        .circle(p.x, p.y, 22, color, 0.18)
+        .setStrokeStyle(2.5, color, 0.9)
+        .setDepth(0.6)
+      const arrow = this.add
+        .text(p.x, p.y, p.dir === 'up' ? '⬆️' : '⬇️', { fontSize: '20px' })
+        .setOrigin(0.5)
+        .setDepth(0.7)
+      const label = this.add
+        .text(p.x, p.y - 40, p.dir === 'up' ? 'Floor up' : 'Floor down', {
+          fontFamily: 'Font_Pixel, Arial, sans-serif',
+          fontSize: '12px',
+          color: '#ffffff',
+          backgroundColor: p.dir === 'up' ? '#5b8def' : '#8b5cf6',
+          padding: { x: 6, y: 3 },
+        })
+        .setOrigin(0.5)
+        .setDepth(0.7)
+      this.floorPortalObjs.push(pad, arrow, label)
+    }
+  }
+
+  // Each frame: if I step onto a stair pad, change floor once (reset when I leave it).
+  private checkFloorPortals() {
+    let idx: number | null = null
+    for (let i = 0; i < this.floorPortals.length; i++) {
+      const p = this.floorPortals[i]
+      if (Phaser.Math.Distance.Between(this.myPlayer.x, this.myPlayer.y, p.x, p.y) < 34) {
+        idx = i
+        break
+      }
+    }
+    if (idx !== null && this.onPortalIdx === null) {
+      this.onPortalIdx = idx
+      const dir = this.floorPortals[idx].dir
+      const next = dir === 'up' ? this.floor + 1 : this.floor - 1
+      if (next >= 1 && next <= 3) this.changeFloor(next)
+      else this.cameras.main.shake(120, 0.004) // already at the top/bottom floor
+    } else if (idx === null) {
+      this.onPortalIdx = null
+    }
   }
 
   // Which zone (if any) contains a point.
@@ -500,6 +558,15 @@ export default class Game extends Phaser.Scene {
   // The current rooms (a copy) so the React editor can populate its form.
   getZones(): OfficeZone[] {
     return this.zones.map((z) => ({ ...z }))
+  }
+
+  // Where a newly-added room should appear: centred on what the admin is currently looking at,
+  // nudged per existing room so successive adds don't stack on the exact same spot.
+  newRoomSpot(count: number): { x: number; y: number } {
+    const view = this.cameras.main.worldView
+    const cx = view.centerX + (count % 5) * 26
+    const cy = view.centerY + (count % 5) * 26
+    return { x: Math.round(cx - 120), y: Math.round(cy - 90) }
   }
 
   // Replace the rooms and repaint (live preview while the admin edits).
@@ -843,6 +910,7 @@ export default class Game extends Phaser.Scene {
 
       // Room awareness: announce the zone the player is in; knock on private rooms with K.
       this.updateCurrentZone()
+      this.checkFloorPortals()
       if (Phaser.Input.Keyboard.JustDown(this.keyK)) this.knockCurrentZone()
 
       // Keep the golden spotlight ring under whoever is currently presenting.
