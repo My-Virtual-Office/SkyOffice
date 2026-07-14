@@ -36,41 +36,46 @@ export interface OfficeZone {
   y: number
   w: number
   h: number
+  capacity?: number // people the room seats (meeting/office rooms)
+  status?: string // Available | Reserved | Occupied | Presenting
+  present?: boolean // presentation-capable (has a screen/whiteboard) — gates the Present control
 }
 
 // Per-type appearance + behaviour. `knock` marks a private room you must be admitted into.
-export const ZONE_STYLE: Record<string, { color: number; label: string; knock: boolean }> = {
-  MEETING_ROOM: { color: 0x5b8def, label: '📊 Meeting Room', knock: false },
-  TEAM: { color: 0x2bac76, label: '🤝 Collaboration', knock: false },
-  SOCIAL: { color: 0xe8a33d, label: '☕ Lounge', knock: false },
-  FOCUS_AREA: { color: 0x8b5cf6, label: '🔒 Focus Room', knock: true },
-  OPEN: { color: 0x8b93a7, label: 'Open Area', knock: false },
+export const ZONE_STYLE: Record<string, { color: number; icon: string; knock: boolean }> = {
+  MEETING_ROOM: { color: 0x5b8def, icon: '📊', knock: false },
+  TEAM: { color: 0x2bac76, icon: '🤝', knock: false },
+  SOCIAL: { color: 0xe8a33d, icon: '🎮', knock: false },
+  FOCUS_AREA: { color: 0x8b5cf6, icon: '🔒', knock: true },
+  OPEN: { color: 0x8b93a7, icon: '🖥', knock: false },
 }
 const zoneStyle = (type: string) => ZONE_STYLE[type] || ZONE_STYLE.OPEN
 
-// Each of the three floors has its OWN distinct layout, so going up/down the stairs lands you in a
-// genuinely different space. Floor 1 is the shared/editable ground floor (also persisted to the
-// backend); floors 2 & 3 are themed (Focus & Meetings / Social & Team) and persist per-floor locally.
+// Each floor has a clear, single purpose. Rooms are named + carry metadata (capacity/status/whether
+// they can present) so the floor's purpose is recognisable from the entrance labels alone.
 const FLOOR_ZONES: Record<number, OfficeZone[]> = {
+  // Floor 1 — Entertainment & social.
   1: [
-    { name: 'Meeting Room', type: 'MEETING_ROOM', x: 460, y: 60, w: 500, h: 420 },
-    { name: 'Collaboration', type: 'TEAM', x: 912, y: 512, w: 300, h: 320 },
-    { name: 'Lounge', type: 'SOCIAL', x: 250, y: 120, w: 260, h: 220 },
-    { name: 'Focus Room', type: 'FOCUS_AREA', x: 200, y: 560, w: 330, h: 300 },
+    { name: 'Games Lounge', type: 'SOCIAL', x: 200, y: 80, w: 360, h: 350 },
+    { name: 'Console Lounge', type: 'SOCIAL', x: 820, y: 80, w: 360, h: 300, present: true },
+    { name: 'Social Hall & Café', type: 'SOCIAL', x: 820, y: 450, w: 380, h: 390 },
+    { name: 'Mini Cinema / Karaoke', type: 'SOCIAL', x: 200, y: 560, w: 360, h: 300, present: true },
   ],
-  // Floor 2 — Focus & Meetings: quiet deep-work rooms on the left, boardroom + huddle on the right.
+  // Floor 2 — Meetings, focus & recharge.
   2: [
-    { name: 'Deep Work', type: 'FOCUS_AREA', x: 210, y: 80, w: 370, h: 330 },
-    { name: 'Quiet Zone', type: 'FOCUS_AREA', x: 210, y: 470, w: 370, h: 330 },
-    { name: 'Boardroom', type: 'MEETING_ROOM', x: 700, y: 90, w: 470, h: 380 },
-    { name: 'Huddle', type: 'MEETING_ROOM', x: 760, y: 520, w: 320, h: 280 },
+    { name: 'Focus Suite', type: 'FOCUS_AREA', x: 200, y: 80, w: 360, h: 350 },
+    { name: 'Recharge Lounge', type: 'SOCIAL', x: 820, y: 80, w: 360, h: 290 },
+    { name: 'Boardroom', type: 'MEETING_ROOM', x: 180, y: 560, w: 400, h: 300, capacity: 10, status: 'Available', present: true },
+    { name: 'Meeting Room', type: 'MEETING_ROOM', x: 840, y: 440, w: 340, h: 210, capacity: 6, status: 'Available', present: true },
+    { name: 'Huddle A', type: 'MEETING_ROOM', x: 840, y: 680, w: 165, h: 160, capacity: 4, status: 'Available', present: true },
+    { name: 'Huddle B', type: 'MEETING_ROOM', x: 1015, y: 680, w: 165, h: 160, capacity: 4, status: 'Available', present: true },
   ],
-  // Floor 3 — Social & Team: a big sky lounge and cafe up top, team hubs across the bottom.
+  // Floor 3 — Office & PC workstations.
   3: [
-    { name: 'Sky Lounge', type: 'SOCIAL', x: 240, y: 80, w: 500, h: 360 },
-    { name: 'Cafe', type: 'SOCIAL', x: 820, y: 90, w: 350, h: 300 },
-    { name: 'Team Hub', type: 'TEAM', x: 240, y: 490, w: 430, h: 320 },
-    { name: 'Collab Corner', type: 'TEAM', x: 760, y: 450, w: 410, h: 360 },
+    { name: 'Quiet Coding', type: 'FOCUS_AREA', x: 200, y: 80, w: 340, h: 300 },
+    { name: 'Manager Office', type: 'TEAM', x: 1030, y: 80, w: 210, h: 220, capacity: 3 },
+    { name: 'Open Office', type: 'OPEN', x: 720, y: 330, w: 500, h: 510, capacity: 12 },
+    { name: 'Computer Lab', type: 'MEETING_ROOM', x: 200, y: 520, w: 360, h: 320, capacity: 8, present: true },
   ],
 }
 const DEFAULT_ZONES: OfficeZone[] = FLOOR_ZONES[1]
@@ -139,7 +144,7 @@ export default class Game extends Phaser.Scene {
   // The office floor's fixed workstations (PC + chair) — one reserved desk per member.
   private workstations: Phaser.GameObjects.GameObject[] = []
   private deskNameplates: Phaser.GameObjects.Container[] = []
-  private readonly DESK_COUNT = 20
+  private readonly DESK_COUNT = 12
   // Themed seating that fills floors 1 (lounge) & 2 (café) so they aren't bare.
   private themedFurniture: Record<number, Phaser.GameObjects.GameObject[]> = { 1: [], 2: [] }
   private lastStatusKey = ''
@@ -423,7 +428,9 @@ export default class Game extends Phaser.Scene {
     this.drawDoors()
   }
 
-  // Paint each zone as a soft translucent rectangle with a floating label.
+  // Draw each room's ENTRANCE label (name + optional capacity/status) on a small pill near the top
+  // of the room. The translucent boundary rectangle is only shown while editing rooms — during
+  // normal play it's hidden so the map isn't covered in debug polygons or labels over avatars.
   drawZones() {
     this.zoneGraphics?.destroy()
     this.zoneLabels.forEach((l) => l.destroy())
@@ -431,19 +438,30 @@ export default class Game extends Phaser.Scene {
     const g = this.add.graphics().setDepth(1)
     for (const z of this.zones) {
       const st = zoneStyle(z.type)
-      g.fillStyle(st.color, 0.07)
-      g.fillRoundedRect(z.x, z.y, z.w, z.h, 10)
-      g.lineStyle(1.5, st.color, 0.4)
-      g.strokeRoundedRect(z.x, z.y, z.w, z.h, 10)
-      const label = this.add
-        .text(z.x + 8, z.y + 6, `${st.label}`, {
-          fontFamily: 'Font_Pixel, Arial, sans-serif',
-          fontSize: '13px',
-          color: '#e9ecf3',
-        })
-        .setDepth(1)
-        .setAlpha(0.85)
-      this.zoneLabels.push(label)
+      if (this.editMode) {
+        g.fillStyle(st.color, 0.07)
+        g.fillRoundedRect(z.x, z.y, z.w, z.h, 10)
+        g.lineStyle(1.5, st.color, 0.4)
+        g.strokeRoundedRect(z.x, z.y, z.w, z.h, 10)
+      }
+      // Name near the entrance (top-centre), with capacity/status for bookable rooms.
+      let text = `${st.icon} ${z.name}`
+      if (z.capacity) text += `  · ${z.capacity}`
+      if (z.status) text += `  · ${z.status}`
+      const t = this.add
+        .text(0, 0, text, { fontFamily: 'Font_Pixel, Arial, sans-serif', fontSize: '12px', color: '#e9ecf3' })
+        .setOrigin(0.5)
+      const pw = t.width + 16
+      const ph = 20
+      const cx = z.x + z.w / 2
+      const cy = z.y + 12
+      const pill = this.add.graphics().setDepth(1.9)
+      pill.fillStyle(0x161820, 0.82)
+      pill.fillRoundedRect(cx - pw / 2, cy - ph / 2, pw, ph, 9)
+      pill.lineStyle(1, st.color, 0.6)
+      pill.strokeRoundedRect(cx - pw / 2, cy - ph / 2, pw, ph, 9)
+      t.setPosition(cx, cy).setDepth(2)
+      this.zoneLabels.push(t, pill as unknown as Phaser.GameObjects.Text)
     }
     this.zoneGraphics = g
     this.drawDoors()
@@ -594,6 +612,20 @@ export default class Game extends Phaser.Scene {
     this.drawZones()
     this.drawDoors()
     if (this.editMode) this.buildEditHandles()
+    // Arrive beside the floor-navigation point (the "elevator") on a walkable tile, so you never
+    // land inside furniture or a wall. Desk claim + multiplayer identity are untouched.
+    const p = this.floorPortals[0]
+    if (p && this.myPlayer) {
+      let sx = p.x
+      let sy = p.y - 52
+      const t = this.groundLayer?.getTileAtWorldXY(sx, sy)
+      if (!t || t.collides) { sx = p.x + 44; sy = p.y }
+      this.myPlayer.setPosition(sx, sy)
+      this.myPlayer.setVelocity(0, 0)
+      this.myPlayer.playerContainer.setPosition(sx, sy - 30)
+      this.myPlayer.setDepth(sy)
+      this.network.updatePlayer(sx, sy, this.myPlayer.anims.currentAnim.key)
+    }
     this.cameras.main.flash(240, 20, 30, 45)
     phaserEvents.emit(Event.FLOOR_CHANGED, n)
   }
@@ -740,10 +772,13 @@ export default class Game extends Phaser.Scene {
     phaserEvents.emit(Event.ROOM_CHANGED, {
       name: z.name,
       type: z.type,
-      label: st.label,
+      label: `${st.icon} ${z.name}`,
       knock: gated,
       needsKnock,
       door,
+      present: !!z.present,
+      capacity: z.capacity,
+      status: z.status,
     })
   }
 
@@ -769,9 +804,10 @@ export default class Game extends Phaser.Scene {
       phaserEvents.emit(Event.ROOM_CHANGED, {
         name: this.currentZone.name,
         type: this.currentZone.type,
-        label: st.label,
+        label: `${st.icon} ${this.currentZone.name}`,
         knock: st.knock,
         needsKnock: false,
+        present: !!this.currentZone.present,
       })
     }
   }
@@ -1145,11 +1181,12 @@ export default class Game extends Phaser.Scene {
     else this.otherPlayerMap.get(sessionId)?.showEmote(emoji)
   }
 
-  // Depth + polish: a proximity voice ring on the floor and a camera vignette.
+  // Depth + polish: a proximity voice ring on the floor and a camera vignette. The ring is kept
+  // very subtle so it hints at the voice range without visually dominating the room.
   private addAtmosphere() {
     this.voiceZone = this.add
-      .circle(this.myPlayer.x, this.myPlayer.y, VOICE_ZONE_RADIUS, 0x5b8def, 0.015)
-      .setStrokeStyle(1.5, 0x5b8def, 0.16)
+      .circle(this.myPlayer.x, this.myPlayer.y, VOICE_ZONE_RADIUS, 0x5b8def, 0.006)
+      .setStrokeStyle(1, 0x5b8def, 0.06)
       .setDepth(1)
 
     this.buildVignette()
