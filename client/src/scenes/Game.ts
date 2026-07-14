@@ -75,28 +75,24 @@ const FLOOR_ZONES: Record<number, OfficeZone[]> = {
 }
 const DEFAULT_ZONES: OfficeZone[] = FLOOR_ZONES[1]
 
-// Classify a furniture tile by which spritesheet + row it comes from, so we can show a themed
-// subset per floor (rows identified from the bundled tilesets — see Modern_Office_Black_Shadow).
-function furnitureCategory(sheet: string, row: number): string {
-  if (sheet === 'office') {
-    if (row >= 26 && row <= 32) return 'DESK' // L-desks / workstations
-    if (row >= 14 && row <= 18) return 'SOFA' // sofas, armchairs, bookshelf
-    if (row >= 46) return 'CABINET' // tall fridge / kitchen units
-    if (row <= 6) return 'TABLE' // big tables / counters
-    if (row >= 8 && row <= 13) return 'DECOR' // monitors, TVs, chart screen, pictures, plants
-    return 'MISC' // lockers, benches, consoles
-  }
-  if (sheet === 'generic') return 'PLANT'
-  if (sheet === 'basement') return 'BAR'
-  return 'MISC'
+// Classify furniture by WHERE it sits on the map. Tile rows don't separate themes (the same
+// desk/table tiles are reused everywhere), but the map author DID group furniture by area:
+// office workstations on the right, the pool-table lounge top-left, the conference table bottom-left.
+function furnitureRegion(x: number, y: number): string {
+  if (x >= 860 && y >= 440) return 'OFFICE' // right-side workstations
+  if (x < 640 && y < 440) return 'LOUNGE' // top-left pool table + lounge
+  if (x < 660 && y >= 600) return 'MEETING' // bottom-left conference table
+  return 'COMMON' // decor, bathrooms, screens, plants, sofas — kept on every floor
 }
 
-// Which furniture categories each floor shows. Ground=Entertainment (sofas, no work desks),
-// F2=Café/Social (tables + kitchen, no desks), F3=Office (desks, no sofas/bar).
-const FLOOR_FURNITURE: Record<number, Set<string>> = {
-  1: new Set(['SOFA', 'DECOR', 'TABLE', 'PLANT', 'BAR', 'MISC']),
-  2: new Set(['TABLE', 'CABINET', 'SOFA', 'PLANT', 'DECOR', 'BAR', 'MISC']),
-  3: new Set(['DESK', 'TABLE', 'DECOR', 'PLANT', 'MISC']),
+// Which regions each floor shows (COMMON is always on):
+//  F1 Entertainment = lounge (pool), no meeting table, no office desks
+//  F2 Café/Social   = the big social/meeting table, no pool, no office desks
+//  F3 Office        = workstations + boardroom, no pool
+const FLOOR_REGIONS: Record<number, Set<string>> = {
+  1: new Set(['COMMON', 'LOUNGE']),
+  2: new Set(['COMMON', 'MEETING']),
+  3: new Set(['COMMON', 'MEETING', 'OFFICE']),
 }
 
 export default class Game extends Phaser.Scene {
@@ -217,6 +213,8 @@ export default class Game extends Phaser.Scene {
       const item = this.addObjectFromTiled(chairs, chairObj, 'chairs', 'chair') as Chair
       item.itemDirection = chairObj.properties[0].value
       this.chairSpots.push({ x: item.x, y: item.y })
+      item.setData('reg', furnitureRegion(item.x, item.y))
+      this.furnitureSprites.push(item)
     })
 
     // Computers (interactive screen-share spots).
@@ -228,6 +226,8 @@ export default class Game extends Phaser.Scene {
       const id = `${i}`
       item.id = id
       this.computerMap.set(id, item)
+      item.setData('reg', furnitureRegion(item.x, item.y))
+      this.furnitureSprites.push(item)
     })
 
     // Whiteboards (interactive shared boards).
@@ -471,9 +471,9 @@ export default class Game extends Phaser.Scene {
   // Show only the furniture that belongs to this floor's theme; hide the rest (and disable any
   // collider on the hidden pieces so there are no invisible walls where furniture used to be).
   private applyFloorFurniture(floor: number) {
-    const allow = FLOOR_FURNITURE[floor] || FLOOR_FURNITURE[1]
+    const allow = FLOOR_REGIONS[floor] || FLOOR_REGIONS[1]
     this.furnitureSprites.forEach((s) => {
-      const show = allow.has((s.getData('cat') as string) || 'MISC')
+      const show = allow.has((s.getData('reg') as string) || 'COMMON')
       ;(s as any).setVisible?.(show)
       const body = (s as any).body
       if (body) body.enable = show
@@ -1007,9 +1007,9 @@ export default class Game extends Phaser.Scene {
       const actualY = object.y! - object.height! * 0.5
       const frameIdx = object.gid! - firstgid
       const item = group.get(actualX, actualY, key, frameIdx).setDepth(actualY)
-      // Tag furniture so we can theme each floor by category (walls/basement structure excepted).
+      // Tag furniture by region so we can show only what fits each floor's theme (walls stay).
       if (key === 'office' || key === 'generic' || key === 'basement') {
-        item.setData('cat', furnitureCategory(key, Math.floor(frameIdx / 16)))
+        item.setData('reg', furnitureRegion(actualX, actualY))
         this.furnitureSprites.push(item)
       }
     })
