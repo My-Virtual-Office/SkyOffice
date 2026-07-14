@@ -384,7 +384,8 @@ export default class Game extends Phaser.Scene {
   // Load room zones (admin-defined, persisted in the backend layout); fall back to sensible
   // defaults on the bundled map. Only pixel-scale zones are trusted (guards legacy tile-unit data).
   private floorZonesKey(f: number) {
-    return `office:zones:${WORKSPACE_ID}:floor${f}`
+    // v2: bumped so previously-saved per-floor layouts don't override the redesigned default rooms.
+    return `office:zones:v2:${WORKSPACE_ID}:floor${f}`
   }
   private loadLocalFloor(f: number): OfficeZone[] | null {
     try {
