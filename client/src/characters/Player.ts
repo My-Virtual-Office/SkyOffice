@@ -23,7 +23,7 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
   // soft ground shadow that grounds the sprite (gives a sense of depth)
   protected shadow?: Phaser.GameObjects.Ellipse
   // colored presence ring at the feet reflecting the player's status
-  protected statusRing?: Phaser.GameObjects.Arc
+  protected statusRing?: Phaser.GameObjects.Ellipse
   // floating custom-status label above the head ("🍔 lunch", etc.)
   protected statusLabel?: Phaser.GameObjects.Text
   private statusEmojiVal = ''
@@ -51,9 +51,9 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     this.shadow = scene.add.ellipse(x, y + 18, 30, 12, 0x000000, 0.22)
     this.shadow.setDepth(this.y - 1)
 
-    // presence ring (status colour) framing the feet
-    this.statusRing = scene.add.circle(x, y + 18, 17)
-    this.statusRing.setStrokeStyle(3, statusColor('ACTIVE'), 0.9)
+    // soft status "aura" under the feet (a gentle floor glow, not a hard ring)
+    this.statusRing = scene.add.ellipse(x, y + 22, 34, 13, statusColor('ACTIVE'), 0.3)
+    this.statusRing.setStrokeStyle(1.5, statusColor('ACTIVE'), 0.6)
     this.statusRing.setDepth(this.y - 1)
 
     this.playerContainer = this.scene.add.container(this.x, this.y - 30).setDepth(5000)
@@ -140,7 +140,8 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
 
   // Update the presence ring colour from a status string.
   setStatusColor(status?: string) {
-    this.statusRing?.setStrokeStyle(3, statusColor(status), 0.9)
+    this.statusRing?.setFillStyle(statusColor(status), 0.3)
+    this.statusRing?.setStrokeStyle(1.5, statusColor(status), 0.6)
   }
 
   setStatusEmoji(emoji?: string) {
@@ -195,7 +196,7 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
       this.shadow.setDepth(this.y - 1)
     }
     if (this.statusRing) {
-      this.statusRing.setPosition(this.x, this.y + 18)
+      this.statusRing.setPosition(this.x, this.y + 22)
       this.statusRing.setDepth(this.y - 1)
     }
   }

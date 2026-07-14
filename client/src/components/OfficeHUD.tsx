@@ -59,6 +59,39 @@ const DeskBtn = styled.button`
   }
 `
 
+const FloorGroup = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  .fl-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #9aa0a6;
+    margin-right: 3px;
+  }
+  button {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: #c3c7d1;
+    font-weight: 800;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button.on {
+    background: linear-gradient(135deg, #5b8def, #7c5cf0);
+    color: #fff;
+  }
+`
+
 const StatusBtn = styled.button<{ dot: string }>`
   display: flex;
   align-items: center;
@@ -205,6 +238,17 @@ export default function OfficeHUD() {
 
   const togglePresent = () => gameScene()?.network?.setSpotlight(!presenting)
 
+  // Floor switcher (stairs in-world also change this via FLOOR_CHANGED).
+  const [floor, setFloor] = useState(1)
+  useEffect(() => {
+    const onFloor = (n: number) => setFloor(n)
+    phaserEvents.on(Event.FLOOR_CHANGED, onFloor)
+    return () => {
+      phaserEvents.off(Event.FLOOR_CHANGED, onFloor)
+    }
+  }, [])
+  const goFloor = (n: number) => { gameScene()?.changeFloor?.(n); setFloor(n) }
+
   useEffect(() => {
     if (!open) return
     const onDoc = (e: MouseEvent) => {
@@ -243,6 +287,15 @@ export default function OfficeHUD() {
 
   return (
     <Bar>
+      <FloorGroup>
+        <span className="fl-lbl">Floor</span>
+        {[1, 2, 3].map((n) => (
+          <button key={n} className={floor === n ? 'on' : ''} onClick={() => goFloor(n)} title={`Go to floor ${n}`}>
+            {n}
+          </button>
+        ))}
+      </FloorGroup>
+
       <DeskBtn onClick={goToDesk} title="Move your character to your desk">
         <HomeIcon style={{ fontSize: 18 }} /> Go to my desk
       </DeskBtn>

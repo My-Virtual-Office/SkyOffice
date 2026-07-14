@@ -73,6 +73,7 @@ export default class Game extends Phaser.Scene {
   private vignette?: Phaser.GameObjects.Image
   private voiceZone?: Phaser.GameObjects.Arc
   private deskPos = { x: 705, y: 500 }
+  private chairSpots: { x: number; y: number }[] = []
   private lastStatusKey = ''
   private reservedDesks: { x: number; y: number; name: string }[] = []
   private keyK!: Phaser.Input.Keyboard.Key
@@ -89,10 +90,10 @@ export default class Game extends Phaser.Scene {
   // Multiple floors: which floor I'm on; others on a different floor are hidden.
   private floor = 1
   private otherFloors = new Map<string, number>()
-  // Physical stairs (near the office's bottom staircase): step on a pad to change floors.
+  // Physical stairs on the office's bottom staircase (walkable strip x 608–1248, y ≥ 800).
   private floorPortals: { x: number; y: number; dir: 'up' | 'down' }[] = [
-    { x: 360, y: 800, dir: 'up' },
-    { x: 460, y: 800, dir: 'down' },
+    { x: 720, y: 828, dir: 'up' },
+    { x: 820, y: 828, dir: 'down' },
   ]
   private floorPortalObjs: Phaser.GameObjects.GameObject[] = []
   private onPortalIdx: number | null = null
@@ -165,6 +166,7 @@ export default class Game extends Phaser.Scene {
     chairLayer.objects.forEach((chairObj) => {
       const item = this.addObjectFromTiled(chairs, chairObj, 'chairs', 'chair') as Chair
       item.itemDirection = chairObj.properties[0].value
+      this.chairSpots.push({ x: item.x, y: item.y })
     })
 
     // Computers (interactive screen-share spots).
@@ -254,12 +256,9 @@ export default class Game extends Phaser.Scene {
     this.network.readyToConnect()
     store.dispatch(setLoggedIn(true))
 
-    // Where "Go to my desk" sends the player. Desks without an assigned position
-    // (0/undefined) fall back to the lobby spawn rather than the map corner.
-    this.deskPos = {
-      x: this.desk.positionX || 705,
-      y: this.desk.positionY || 500,
-    }
+    // Where "Go to my desk" sends the player. A claimed desk wins; otherwise every member gets
+    // their OWN chair, assigned deterministically by userId (so it's not everyone at the lobby).
+    this.deskPos = this.assignedDeskPos()
 
     this.addAtmosphere()
     this.startStatusSync()
@@ -726,6 +725,17 @@ export default class Game extends Phaser.Scene {
 
   private statusKey(status?: string, emoji?: string, text?: string) {
     return `${status || 'ACTIVE'}|${emoji || ''}|${text || ''}`
+  }
+
+  // A claimed desk position, else a chair assigned deterministically by userId, else the lobby.
+  private assignedDeskPos(): { x: number; y: number } {
+    if (this.desk.positionX && this.desk.positionY) {
+      return { x: this.desk.positionX, y: this.desk.positionY }
+    }
+    if (this.chairSpots.length) {
+      return this.chairSpots[Math.abs(this.desk.userId || 0) % this.chairSpots.length]
+    }
+    return { x: 705, y: 500 }
   }
 
   // Teleport the player back to their desk (invoked from the office HUD).
