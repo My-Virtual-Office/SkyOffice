@@ -92,7 +92,7 @@ function furnitureRegion(x: number, y: number): string {
 const FLOOR_REGIONS: Record<number, Set<string>> = {
   1: new Set(['COMMON', 'LOUNGE']),
   2: new Set(['COMMON', 'MEETING']),
-  3: new Set(['COMMON', 'MEETING', 'OFFICE']),
+  3: new Set(['COMMON']), // office floor is furnished by the 20 reserved workstations instead
 }
 
 // So no floor looks half-empty: after hiding the off-theme regions, fill the emptied space by
@@ -137,6 +137,10 @@ export default class Game extends Phaser.Scene {
   private memberRank = 0
   private deskMarker?: Phaser.GameObjects.Container
   private readonly DESK_FLOOR = 3
+  // The office floor's fixed workstations (PC + chair) — one reserved desk per member.
+  private workstations: Phaser.GameObjects.GameObject[] = []
+  private deskNameplates: Phaser.GameObjects.Container[] = []
+  private readonly DESK_COUNT = 20
   private lastStatusKey = ''
   private reservedDesks: { x: number; y: number; name: string }[] = []
   private keyK!: Phaser.Input.Keyboard.Key
@@ -355,8 +359,8 @@ export default class Game extends Phaser.Scene {
     store.dispatch(setLoggedIn(true))
 
     // Where "Go to my desk" sends the player. A claimed desk wins; otherwise every member gets
-    // their OWN unique desk on the office floor (rank-based; refined once the roster loads).
-    this.buildDeskSpots()
+    // their OWN reserved workstation on the office floor (rank-based; names fill in once the roster loads).
+    this.buildWorkstations()
     this.deskPos = this.assignedDeskPos()
     this.drawDeskMarker()
 
@@ -521,12 +525,8 @@ export default class Game extends Phaser.Scene {
       const body = (s as any).body
       if (body) body.enable = show
     })
-    // Refurnish the WHOLE floor with SOLID copies of this floor's signature area, laid out on a grid
-    // with aisles so it stays navigable (copies land only on real floor, never walls or sky).
-    this.cloneGroup?.clear(true, true)
-    const tint = floor === 2 ? 0xd6e4ff : floor === 3 ? 0xffe9cf : 0xffffff
-    const src = REGION_BOX[FLOOR_SIGNATURE[floor]]
-    if (src) this.tileFloor(src, tint)
+    // The office floor is furnished by the fixed 20 reserved workstations (shown only there).
+    this.setWorkstationsVisible(floor === this.DESK_FLOOR)
   }
 
   // Tile the signature area across the map on a grid (no overlap → furniture clumps with walking
@@ -925,13 +925,17 @@ export default class Game extends Phaser.Scene {
       this.reservedDesks = desks
         .filter((d) => d.userId !== this.desk.userId && d.positionX && d.positionY)
         .map((d) => ({ x: d.positionX, y: d.positionY, name: d.fullName || `User ${d.userId}` }))
-      // My unique desk = my rank among all members (sorted by id) → a distinct grid spot.
-      const ids = desks.map((d) => d.userId).filter((v): v is number => !!v).sort((a, b) => a - b)
+      // My reserved desk = my rank among all members (sorted by id) → a distinct workstation.
+      const members = desks
+        .filter((d) => d.userId)
+        .map((d) => ({ userId: d.userId, name: d.fullName || `User ${d.userId}` }))
+      const ids = members.map((m) => m.userId).sort((a, b) => a - b)
       this.memberRank = Math.max(0, ids.indexOf(this.desk.userId))
       if (!(this.desk.positionX && this.desk.positionY)) {
         this.deskPos = this.assignedDeskPos()
         this.drawDeskMarker()
       }
+      this.refreshDeskLabels(members)
     } catch {
       /* best-effort */
     }
@@ -1004,16 +1008,70 @@ export default class Game extends Phaser.Scene {
     return { x: 705, y: 500 }
   }
 
-  // A stable grid of desk positions covering the office floor — one unique spot per member.
-  private buildDeskSpots() {
+  // Build the office floor's fixed, non-overlapping workstations (a PC + chair each). Every member
+  // is reserved exactly one by rank, so nobody shares a desk. Spots avoid walls, sky and other
+  // furniture so shapes never intersect.
+  private buildWorkstations() {
+    this.workstations.forEach((w) => w.destroy())
+    this.workstations = []
+    this.deskNameplates = []
     this.deskSpots = []
-    const step = 112
-    for (let y = 150; y < this.map.heightInPixels - 110; y += step) {
-      for (let x = 150; x < this.map.widthInPixels - 110; x += step) {
+    const cols = [150, 320, 490, 660, 830, 1000, 1170]
+    const rows = [170, 320, 470, 620, 770, 880]
+    for (const y of rows) {
+      for (const x of cols) {
+        if (this.deskSpots.length >= this.DESK_COUNT) break
         const t = this.groundLayer?.getTileAtWorldXY(x, y)
-        if (t && !t.collides && this.floorTileIndices.has(t.index)) this.deskSpots.push({ x, y })
+        if (!t || t.collides || !this.floorTileIndices.has(t.index)) continue
+        // Never sit a desk on top of the map's own furniture.
+        const clash = this.furnitureSprites.some(
+          (f) => Phaser.Math.Distance.Between(x, y, (f as any).x, (f as any).y) < 64,
+        )
+        if (clash) continue
+        this.deskSpots.push({ x, y })
       }
     }
+    this.deskSpots.forEach((s) => {
+      // The PC is solid (walk around it); the chair below is where you sit.
+      const pc = this.cloneGroup!.create(s.x, s.y - 20, 'computers', 0) as Phaser.Physics.Arcade.Sprite
+      pc.setDepth(s.y - 20)
+      const chair = this.add.image(s.x, s.y + 12, 'chairs', 0).setDepth(s.y + 12)
+      const plate = this.add.container(s.x, s.y - 42).setDepth(100000)
+      this.workstations.push(pc, chair, plate)
+      this.deskNameplates.push(plate)
+    })
+    this.setWorkstationsVisible(this.floor === this.DESK_FLOOR)
+  }
+
+  private setWorkstationsVisible(v: boolean) {
+    this.workstations.forEach((w) => {
+      ;(w as any).setVisible?.(v)
+      const body = (w as any).body
+      if (body) body.enable = v
+    })
+  }
+
+  // Put each member's name on their own reserved desk (sorted by id → desk index); highlight mine.
+  private refreshDeskLabels(members: { userId: number; name: string }[]) {
+    const sorted = [...members].sort((a, b) => a.userId - b.userId)
+    this.deskNameplates.forEach((plate, i) => {
+      plate.removeAll(true)
+      const m = sorted[i]
+      const mine = !!m && m.userId === this.desk.userId
+      const text = this.add
+        .text(0, 0, m ? m.name : 'Open desk', {
+          fontFamily: 'Font_Pixel, Arial, sans-serif',
+          fontSize: '10px',
+          color: mine ? '#ffffff' : '#cfd3db',
+        })
+        .setOrigin(0.5)
+      const pw = text.width + 14
+      const bg = this.add.graphics()
+      bg.fillStyle(mine ? 0x2bac76 : 0x1a1c26, 0.95)
+      bg.fillRoundedRect(-pw / 2, -9, pw, 18, 9)
+      plate.add([bg, text])
+    })
+    this.setWorkstationsVisible(this.floor === this.DESK_FLOOR)
   }
 
   // A soft pulsing ring + "Your desk" pill at my assigned desk (shown when I'm on the office floor).
