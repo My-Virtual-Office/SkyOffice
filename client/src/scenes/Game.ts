@@ -95,6 +95,29 @@ const FLOOR_REGIONS: Record<number, Set<string>> = {
   3: new Set(['COMMON', 'MEETING', 'OFFICE']),
 }
 
+// So no floor looks half-empty: after hiding the off-theme regions, fill the emptied space by
+// CLONING the floor's signature area into it (decorative copies). Boxes are in map pixels.
+const REGION_BOX: Record<string, { x: number; y: number; w: number; h: number }> = {
+  LOUNGE: { x: 40, y: 30, w: 600, h: 420 }, // pool table + lounge (top-left)
+  MEETING: { x: 40, y: 590, w: 640, h: 370 }, // conference table (bottom-left)
+  OFFICE: { x: 840, y: 430, w: 440, h: 530 }, // workstations (right)
+}
+// Per floor: clone REGION_BOX[src] shifted by (dx,dy) to refurnish the hidden regions.
+const FLOOR_FILL: Record<number, { src: string; dx: number; dy: number }[]> = {
+  1: [{ src: 'LOUNGE', dx: 730, dy: 460 }, { src: 'LOUNGE', dx: 20, dy: 540 }], // lounge → office + meeting
+  2: [{ src: 'MEETING', dx: 710, dy: -80 }, { src: 'MEETING', dx: -20, dy: -540 }], // tables → office + lounge
+  3: [{ src: 'OFFICE', dx: -730, dy: -460 }], // desks → lounge (open-plan office)
+}
+// Object layers to clone from, with the spritesheet key + tileset each uses.
+const CLONE_LAYERS: { layer: string; key: string; ts: string }[] = [
+  { layer: 'ObjectsOnCollide', key: 'office', ts: 'Modern_Office_Black_Shadow' },
+  { layer: 'Objects', key: 'office', ts: 'Modern_Office_Black_Shadow' },
+  { layer: 'GenericObjects', key: 'generic', ts: 'Generic' },
+  { layer: 'Basement', key: 'basement', ts: 'Basement' },
+  { layer: 'Chair', key: 'chairs', ts: 'chair' },
+  { layer: 'Computer', key: 'computers', ts: 'computer' },
+]
+
 export default class Game extends Phaser.Scene {
   network!: Network
   private cursors!: NavKeys
@@ -122,8 +145,10 @@ export default class Game extends Phaser.Scene {
   private groundLayer?: Phaser.Tilemaps.TilemapLayer
   private tintTargets: Phaser.Physics.Arcade.StaticGroup[] = []
   private decorGroups: Record<string, Phaser.Physics.Arcade.StaticGroup> = {}
-  // Every decorative furniture sprite, tagged with a category, so we can show a themed set per floor.
+  // Every decorative furniture sprite, tagged with a region, so we can show a themed set per floor.
   private furnitureSprites: Phaser.GameObjects.GameObject[] = []
+  // Decorative furniture copies stamped in to fill each floor's emptied regions (rebuilt per floor).
+  private floorClones: Phaser.GameObjects.GameObject[] = []
   private zoneGraphics?: Phaser.GameObjects.Graphics
   private zoneLabels: Phaser.GameObjects.Text[] = []
   private currentZone: OfficeZone | null = null
@@ -478,6 +503,36 @@ export default class Game extends Phaser.Scene {
       const body = (s as any).body
       if (body) body.enable = show
     })
+    // Refurnish the emptied regions with decorative clones of this floor's signature area.
+    this.floorClones.forEach((c) => c.destroy())
+    this.floorClones = []
+    const tint = floor === 2 ? 0xd6e4ff : floor === 3 ? 0xffe9cf : 0xffffff
+    for (const fill of FLOOR_FILL[floor] || []) {
+      this.cloneBox(REGION_BOX[fill.src], fill.dx, fill.dy, tint)
+    }
+  }
+
+  // Stamp decorative copies of every furniture object inside `src` at an (dx,dy) offset. Copies
+  // carry no physics body (you can walk through them) and are clipped to the map bounds.
+  private cloneBox(src: { x: number; y: number; w: number; h: number }, dx: number, dy: number, tint: number) {
+    const mapW = this.map.widthInPixels
+    const mapH = this.map.heightInPixels
+    for (const cfg of CLONE_LAYERS) {
+      const layer = this.map.getObjectLayer(cfg.layer)
+      if (!layer) continue
+      let firstgid: number
+      try { firstgid = this.map.getTileset(cfg.ts).firstgid } catch { continue }
+      for (const o of layer.objects) {
+        const ox = o.x! + o.width! * 0.5
+        const oy = o.y! - o.height! * 0.5
+        if (ox < src.x || ox >= src.x + src.w || oy < src.y || oy >= src.y + src.h) continue
+        const nx = ox + dx
+        const ny = oy + dy
+        if (nx < 8 || nx > mapW - 8 || ny < 8 || ny > mapH - 8) continue
+        const img = this.add.image(nx, ny, cfg.key, o.gid! - firstgid).setDepth(ny).setTint(tint)
+        this.floorClones.push(img)
+      }
+    }
   }
 
   // Give each floor a distinct look on the shared map: recolour the floor + furniture and hide
