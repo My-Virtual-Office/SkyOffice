@@ -159,6 +159,22 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     this.refreshStatusLabel()
   }
 
+  // Floating emote that rises and fades above the head.
+  showEmote(emoji: string) {
+    const e = this.scene.add
+      .text(this.x, this.y - 44, emoji, { fontSize: '24px' })
+      .setOrigin(0.5)
+      .setDepth(6000)
+    this.scene.tweens.add({
+      targets: e,
+      y: this.y - 86,
+      alpha: 0,
+      duration: 1800,
+      ease: 'Cubic.easeOut',
+      onComplete: () => e.destroy(),
+    })
+  }
+
   private refreshStatusLabel() {
     if (!this.statusLabel) return
     const content = `${this.statusEmojiVal} ${this.statusTextVal}`.trim()

@@ -11,6 +11,7 @@ import Chat from './components/Chat'
 import HelperButtonGroup from './components/HelperButtonGroup'
 import MobileVirtualJoystick from './components/MobileVirtualJoystick'
 import OfficeHUD from './components/OfficeHUD'
+import Roster from './components/Roster'
 
 const Backdrop = styled.div`
   position: absolute;
@@ -37,6 +38,7 @@ function App() {
         /* Render Chat or VideoConnectionDialog if no dialogs are opened. */
         <>
           <OfficeHUD />
+          <Roster />
           <Chat />
           {/* Render VideoConnectionDialog if user is not connected to a webcam. */}
           {!videoConnected && <VideoConnectionDialog />}
