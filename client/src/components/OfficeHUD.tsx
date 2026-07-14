@@ -251,6 +251,14 @@ export default function OfficeHUD() {
   }, [])
   const goFloor = (n: number) => { gameScene()?.changeFloor?.(n); setFloor(n) }
 
+  // The room I'm standing in — used to gate "Present" to presentation-capable rooms only.
+  const [presentRoom, setPresentRoom] = useState(false)
+  useEffect(() => {
+    const onRoom = (room: any) => setPresentRoom(!!room?.present)
+    phaserEvents.on(Event.ROOM_CHANGED, onRoom)
+    return () => { phaserEvents.off(Event.ROOM_CHANGED, onRoom) }
+  }, [])
+
   useEffect(() => {
     if (!open) return
     const onDoc = (e: MouseEvent) => {
@@ -302,17 +310,23 @@ export default function OfficeHUD() {
         <HomeIcon style={{ fontSize: 18 }} /> Go to my desk
       </DeskBtn>
 
-      <StatusBtn dot="#7c5cf0" onClick={claimDeskHere} title="Reserve your current spot as your desk">
-        📌 Claim desk here
-      </StatusBtn>
+      {/* Claiming a desk only makes sense on the office floor. */}
+      {floor === 3 && (
+        <StatusBtn dot="#7c5cf0" onClick={claimDeskHere} title="Reserve your current spot as your desk">
+          📌 Claim desk here
+        </StatusBtn>
+      )}
 
-      <StatusBtn
-        dot={presenting ? '#e01e5a' : '#9aa0a6'}
-        onClick={togglePresent}
-        title="Broadcast yourself to everyone in the office"
-      >
-        {presenting ? '⏹ Stop presenting' : '🔴 Present'}
-      </StatusBtn>
+      {/* Present is only available inside a presentation-capable room (a screen/whiteboard). */}
+      {(presentRoom || presenting) && (
+        <StatusBtn
+          dot={presenting ? '#e01e5a' : '#9aa0a6'}
+          onClick={togglePresent}
+          title="Broadcast yourself to everyone in this room"
+        >
+          {presenting ? '⏹ Stop presenting' : '🔴 Present'}
+        </StatusBtn>
+      )}
 
       {isAdmin && (
         <StatusBtn
