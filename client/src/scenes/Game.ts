@@ -1101,16 +1101,22 @@ export default class Game extends Phaser.Scene {
 
   private buildSeatingGrid(tableColor: number, tw: number, th: number): Phaser.GameObjects.GameObject[] {
     const out: Phaser.GameObjects.GameObject[] = []
-    const cols = [190, 400, 610, 820, 1010, 1180]
-    const rows = [200, 380, 560, 740, 880]
+    // A denser grid so the rooms actually feel furnished (not a few tables in a big empty hall).
+    const cols: number[] = []
+    for (let x = 150; x <= 1200; x += 128) cols.push(x)
+    const rows: number[] = []
+    for (let y = 170; y <= 860; y += 122) rows.push(y)
     for (const y of rows) {
       for (const x of cols) {
+        // Keep the central corridor + elevator clear so there's always a walkable route.
+        if (x >= 620 && x <= 810) continue
         const t = this.groundLayer?.getTileAtWorldXY(x, y)
         if (!t || t.collides || !this.floorTileIndices.has(t.index)) continue
         const clash = this.furnitureSprites.some(
-          (f) => Phaser.Math.Distance.Between(x, y, (f as any).x, (f as any).y) < 58,
+          (f) => Phaser.Math.Distance.Between(x, y, (f as any).x, (f as any).y) < 50,
         )
         if (clash) continue
+        if (this.floorPortals.some((p) => Phaser.Math.Distance.Between(x, y, p.x, p.y) < 70)) continue
         const g = this.add.graphics().setDepth(y).setVisible(false)
         g.fillStyle(tableColor, 1)
         g.fillRoundedRect(x - tw / 2, y - th / 2, tw, th, 7)
