@@ -31,9 +31,13 @@ export default class Network {
 
   constructor() {
     const protocol = window.location.protocol.replace('http', 'ws')
+    // Target the Colyseus server on whatever host served this page, so the office works from any
+    // device on the LAN (a baked-in ws://localhost:2567 would point a remote phone at itself). An
+    // explicit non-localhost VITE_SERVER_URL still wins for a real deployment.
+    const configuredServerUrl = import.meta.env.VITE_SERVER_URL as string | undefined
     const endpoint =
-      process.env.NODE_ENV === 'production'
-        ? import.meta.env.VITE_SERVER_URL
+      configuredServerUrl && !/localhost|127\.0\.0\.1/.test(configuredServerUrl)
+        ? configuredServerUrl
         : `${protocol}//${window.location.hostname}:2567`
     this.client = new Client(endpoint)
     // The fork drops the room picker and drops users straight into their workspace, so we do not
