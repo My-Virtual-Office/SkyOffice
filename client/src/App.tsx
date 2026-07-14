@@ -12,6 +12,7 @@ import HelperButtonGroup from './components/HelperButtonGroup'
 import MobileVirtualJoystick from './components/MobileVirtualJoystick'
 import OfficeHUD from './components/OfficeHUD'
 import Roster from './components/Roster'
+import EmoteBar from './components/EmoteBar'
 
 const Backdrop = styled.div`
   position: absolute;
@@ -39,6 +40,7 @@ function App() {
         <>
           <OfficeHUD />
           <Roster />
+          <EmoteBar />
           <Chat />
           {/* Render VideoConnectionDialog if user is not connected to a webcam. */}
           {!videoConnected && <VideoConnectionDialog />}

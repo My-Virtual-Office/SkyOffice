@@ -180,6 +180,7 @@ export default class Game extends Phaser.Scene {
     this.network.onItemUserAdded(this.handleItemUserAdded, this)
     this.network.onItemUserRemoved(this.handleItemUserRemoved, this)
     this.network.onChatMessageAdded(this.handleChatMessageAdded, this)
+    this.network.onReaction((clientId, emoji) => this.showEmoteFor(clientId, emoji), this)
 
     // Render players already in the room: their onAdd fired during join, before the listeners above
     // existed, so the late joiner would otherwise never see anyone already present.

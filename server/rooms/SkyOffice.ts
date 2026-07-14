@@ -170,6 +170,15 @@ export class SkyOffice extends Room<OfficeState> {
       })
     })
 
+    // Ephemeral emote/reaction — broadcast to everyone else in the room.
+    this.onMessage(Message.REACTION, (client, message: { emoji: string }) => {
+      this.broadcast(
+        Message.REACTION,
+        { clientId: client.sessionId, emoji: message.emoji },
+        { except: client }
+      )
+    })
+
     this.onMessage(Message.ADD_CHAT_MESSAGE, (client, message: { content: string }) => {
       this.dispatcher.dispatch(new ChatMessageUpdateCommand(), {
         client,
