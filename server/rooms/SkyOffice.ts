@@ -41,6 +41,8 @@ export class SkyOffice extends Room<OfficeState> {
   private presenceTimer?: NodeJS.Timeout
   // Spotlight/broadcast: the sessionId currently presenting to the whole office ('' = nobody).
   private spotlightSessionId = ''
+  // Room door states: zoneName -> 'OPEN' | 'CLOSED' | 'LOCKED' (absent = OPEN).
+  private doors = new Map<string, string>()
 
   async onCreate(options: IWorkspaceJoinOptions) {
     this.workspaceId = Number(options.workspaceId)
@@ -231,6 +233,21 @@ export class SkyOffice extends Room<OfficeState> {
       }
     )
 
+    // Room doors: anyone can open/close/lock a room's door; the state is shared with everyone.
+    this.onMessage(Message.SET_DOOR, (client, message: { zoneName: string; state: string }) => {
+      if (!message?.zoneName) return;
+      const state = ['OPEN', 'CLOSED', 'LOCKED'].includes(message.state) ? message.state : 'OPEN';
+      if (state === 'OPEN') this.doors.delete(message.zoneName);
+      else this.doors.set(message.zoneName, state);
+      this.broadcast(Message.DOOR_STATE, { zoneName: message.zoneName, state });
+    });
+
+    // Multiple floors: a player picks a floor; others on a different floor are hidden client-side.
+    this.onMessage(Message.SET_FLOOR, (client, message: { floor: number }) => {
+      const player = this.state.players.get(client.sessionId);
+      if (player && Number.isInteger(message.floor)) player.floor = message.floor;
+    });
+
     // Knock-to-enter: an occupant answers — relay the verdict back to the knocker.
     this.onMessage(
       Message.KNOCK_RESPONSE,
@@ -305,6 +322,8 @@ export class SkyOffice extends Room<OfficeState> {
       const name = this.state.players.get(this.spotlightSessionId)?.name || ''
       client.send(Message.SPOTLIGHT, { sessionId: this.spotlightSessionId, name })
     }
+    // Sync existing (non-open) door states so the newcomer sees closed/locked rooms.
+    this.doors.forEach((state, zoneName) => client.send(Message.DOOR_STATE, { zoneName, state }))
   }
 
   onLeave(client: Client, _consented: boolean) {

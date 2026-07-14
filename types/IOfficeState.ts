@@ -10,6 +10,7 @@ export interface IPlayer extends Schema {
   status: string
   statusEmoji: string
   statusText: string
+  floor: number
 }
 
 export interface IComputer extends Schema {

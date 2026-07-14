@@ -16,4 +16,7 @@ export enum Message {
   SPOTLIGHT,
   KNOCK,
   KNOCK_RESPONSE,
+  SET_DOOR,
+  DOOR_STATE,
+  SET_FLOOR,
 }
