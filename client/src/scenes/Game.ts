@@ -135,12 +135,13 @@ export default class Game extends Phaser.Scene {
   // by their rank among all members, so nobody shares a desk.
   private deskSpots: { x: number; y: number }[] = []
   private memberRank = 0
-  private deskMarker?: Phaser.GameObjects.Container
   private readonly DESK_FLOOR = 3
   // The office floor's fixed workstations (PC + chair) — one reserved desk per member.
   private workstations: Phaser.GameObjects.GameObject[] = []
   private deskNameplates: Phaser.GameObjects.Container[] = []
   private readonly DESK_COUNT = 20
+  // Themed seating that fills floors 1 (lounge) & 2 (café) so they aren't bare.
+  private themedFurniture: Record<number, Phaser.GameObjects.GameObject[]> = { 1: [], 2: [] }
   private lastStatusKey = ''
   private reservedDesks: { x: number; y: number; name: string }[] = []
   private keyK!: Phaser.Input.Keyboard.Key
@@ -361,8 +362,8 @@ export default class Game extends Phaser.Scene {
     // Where "Go to my desk" sends the player. A claimed desk wins; otherwise every member gets
     // their OWN reserved workstation on the office floor (rank-based; names fill in once the roster loads).
     this.buildWorkstations()
+    this.buildThemedFurniture()
     this.deskPos = this.assignedDeskPos()
-    this.drawDeskMarker()
 
     this.addAtmosphere()
     this.startStatusSync()
@@ -525,8 +526,11 @@ export default class Game extends Phaser.Scene {
       const body = (s as any).body
       if (body) body.enable = show
     })
-    // The office floor is furnished by the fixed 20 reserved workstations (shown only there).
+    // The office floor is furnished by the fixed 20 reserved workstations; floors 1 & 2 by their
+    // own themed seating. Only the current floor's set is shown.
     this.setWorkstationsVisible(floor === this.DESK_FLOOR)
+    this.themedFurniture[1]?.forEach((o) => (o as any).setVisible?.(floor === 1))
+    this.themedFurniture[2]?.forEach((o) => (o as any).setVisible?.(floor === 2))
   }
 
   // Tile the signature area across the map on a grid (no overlap → furniture clumps with walking
@@ -589,7 +593,6 @@ export default class Game extends Phaser.Scene {
     this.applyFloorFurniture(n)
     this.drawZones()
     this.drawDoors()
-    this.updateDeskMarkerVisibility()
     if (this.editMode) this.buildEditHandles()
     this.cameras.main.flash(240, 20, 30, 45)
     phaserEvents.emit(Event.FLOOR_CHANGED, n)
@@ -933,7 +936,6 @@ export default class Game extends Phaser.Scene {
       this.memberRank = Math.max(0, ids.indexOf(this.desk.userId))
       if (!(this.desk.positionX && this.desk.positionY)) {
         this.deskPos = this.assignedDeskPos()
-        this.drawDeskMarker()
       }
       this.refreshDeskLabels(members)
     } catch {
@@ -1051,6 +1053,40 @@ export default class Game extends Phaser.Scene {
     })
   }
 
+  // Fill floors 1 (lounge, dark wood tables) & 2 (café, light tables) with tidy seating clusters
+  // (a table + two chairs) on a non-overlapping grid, so neither floor looks bare.
+  private buildThemedFurniture() {
+    this.themedFurniture[1] = this.buildSeatingGrid(0x6f4a2a, 46, 28)
+    this.themedFurniture[2] = this.buildSeatingGrid(0xd8c6a4, 30, 30)
+    // Reveal whichever set belongs to the floor we start on (default floor 1).
+    this.themedFurniture[this.floor]?.forEach((o) => (o as any).setVisible?.(true))
+  }
+
+  private buildSeatingGrid(tableColor: number, tw: number, th: number): Phaser.GameObjects.GameObject[] {
+    const out: Phaser.GameObjects.GameObject[] = []
+    const cols = [190, 400, 610, 820, 1010, 1180]
+    const rows = [200, 380, 560, 740, 880]
+    for (const y of rows) {
+      for (const x of cols) {
+        const t = this.groundLayer?.getTileAtWorldXY(x, y)
+        if (!t || t.collides || !this.floorTileIndices.has(t.index)) continue
+        const clash = this.furnitureSprites.some(
+          (f) => Phaser.Math.Distance.Between(x, y, (f as any).x, (f as any).y) < 58,
+        )
+        if (clash) continue
+        const g = this.add.graphics().setDepth(y).setVisible(false)
+        g.fillStyle(tableColor, 1)
+        g.fillRoundedRect(x - tw / 2, y - th / 2, tw, th, 7)
+        g.lineStyle(2, 0x241d18, 0.35)
+        g.strokeRoundedRect(x - tw / 2, y - th / 2, tw, th, 7)
+        const c1 = this.add.image(x - tw / 2 - 12, y, 'chairs', 0).setDepth(y).setVisible(false)
+        const c2 = this.add.image(x + tw / 2 + 12, y, 'chairs', 0).setDepth(y).setVisible(false)
+        out.push(g, c1, c2)
+      }
+    }
+    return out
+  }
+
   // Put each member's name on their own reserved desk (sorted by id → desk index); highlight mine.
   private refreshDeskLabels(members: { userId: number; name: string }[]) {
     const sorted = [...members].sort((a, b) => a.userId - b.userId)
@@ -1059,7 +1095,7 @@ export default class Game extends Phaser.Scene {
       const m = sorted[i]
       const mine = !!m && m.userId === this.desk.userId
       const text = this.add
-        .text(0, 0, m ? m.name : 'Open desk', {
+        .text(0, 0, mine ? 'Your desk' : m ? m.name : 'Open desk', {
           fontFamily: 'Font_Pixel, Arial, sans-serif',
           fontSize: '10px',
           color: mine ? '#ffffff' : '#cfd3db',
@@ -1072,31 +1108,6 @@ export default class Game extends Phaser.Scene {
       plate.add([bg, text])
     })
     this.setWorkstationsVisible(this.floor === this.DESK_FLOOR)
-  }
-
-  // A soft pulsing ring + "Your desk" pill at my assigned desk (shown when I'm on the office floor).
-  private drawDeskMarker() {
-    this.deskMarker?.destroy()
-    if (!this.deskPos) return
-    const ring = this.add.circle(0, 4, 20, 0x5b8def, 0.16).setStrokeStyle(2, 0x5b8def, 0.9)
-    this.tweens.add({
-      targets: ring, scale: { from: 0.9, to: 1.3 }, alpha: { from: 0.3, to: 0.05 },
-      duration: 1400, repeat: -1, ease: 'Sine.easeOut',
-    })
-    const text = this.add
-      .text(0, -26, 'Your desk', { fontFamily: 'Font_Pixel, Arial, sans-serif', fontSize: '11px', color: '#ffffff' })
-      .setOrigin(0.5)
-    const pw = text.width + 16
-    const pill = this.add.graphics()
-    pill.fillStyle(0x1a1c26, 0.94)
-    pill.fillRoundedRect(-pw / 2, -35, pw, 18, 9)
-    this.deskMarker = this.add.container(this.deskPos.x, this.deskPos.y, [ring, pill, text]).setDepth(0.4)
-    this.updateDeskMarkerVisibility()
-  }
-
-  private updateDeskMarkerVisibility() {
-    const claimed = !!(this.desk.positionX && this.desk.positionY)
-    this.deskMarker?.setVisible(claimed || this.floor === this.DESK_FLOOR)
   }
 
   // Teleport the player back to their own desk (invoked from the office HUD). Unclaimed desks live
@@ -1112,7 +1123,6 @@ export default class Game extends Phaser.Scene {
     this.myPlayer.setDepth(y)
     this.network.updatePlayer(x, y, this.myPlayer.anims.currentAnim.key)
     this.cameras.main.flash(220, 20, 30, 45)
-    this.updateDeskMarkerVisibility()
   }
 
   // Walk-to / locate a teammate: teleport next to them (from the roster panel).
