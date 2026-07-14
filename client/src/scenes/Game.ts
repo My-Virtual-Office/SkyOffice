@@ -75,6 +75,30 @@ const FLOOR_ZONES: Record<number, OfficeZone[]> = {
 }
 const DEFAULT_ZONES: OfficeZone[] = FLOOR_ZONES[1]
 
+// Classify a furniture tile by which spritesheet + row it comes from, so we can show a themed
+// subset per floor (rows identified from the bundled tilesets — see Modern_Office_Black_Shadow).
+function furnitureCategory(sheet: string, row: number): string {
+  if (sheet === 'office') {
+    if (row >= 26 && row <= 32) return 'DESK' // L-desks / workstations
+    if (row >= 14 && row <= 18) return 'SOFA' // sofas, armchairs, bookshelf
+    if (row >= 46) return 'CABINET' // tall fridge / kitchen units
+    if (row <= 6) return 'TABLE' // big tables / counters
+    if (row >= 8 && row <= 13) return 'DECOR' // monitors, TVs, chart screen, pictures, plants
+    return 'MISC' // lockers, benches, consoles
+  }
+  if (sheet === 'generic') return 'PLANT'
+  if (sheet === 'basement') return 'BAR'
+  return 'MISC'
+}
+
+// Which furniture categories each floor shows. Ground=Entertainment (sofas, no work desks),
+// F2=Café/Social (tables + kitchen, no desks), F3=Office (desks, no sofas/bar).
+const FLOOR_FURNITURE: Record<number, Set<string>> = {
+  1: new Set(['SOFA', 'DECOR', 'TABLE', 'PLANT', 'BAR', 'MISC']),
+  2: new Set(['TABLE', 'CABINET', 'SOFA', 'PLANT', 'DECOR', 'BAR', 'MISC']),
+  3: new Set(['DESK', 'TABLE', 'DECOR', 'PLANT', 'MISC']),
+}
+
 export default class Game extends Phaser.Scene {
   network!: Network
   private cursors!: NavKeys
@@ -102,6 +126,8 @@ export default class Game extends Phaser.Scene {
   private groundLayer?: Phaser.Tilemaps.TilemapLayer
   private tintTargets: Phaser.Physics.Arcade.StaticGroup[] = []
   private decorGroups: Record<string, Phaser.Physics.Arcade.StaticGroup> = {}
+  // Every decorative furniture sprite, tagged with a category, so we can show a themed set per floor.
+  private furnitureSprites: Phaser.GameObjects.GameObject[] = []
   private zoneGraphics?: Phaser.GameObjects.Graphics
   private zoneLabels: Phaser.GameObjects.Text[] = []
   private currentZone: OfficeZone | null = null
@@ -234,6 +260,7 @@ export default class Game extends Phaser.Scene {
     this.tintTargets = [wall, objects, objectsC, generic, genericC, basement, chairs, vendingMachines]
     this.decorGroups = { Objects: objects, GenericObjects: generic }
     this.applyFloorTheme(this.floor)
+    this.applyFloorFurniture(this.floor)
 
     this.otherPlayers = this.physics.add.group({ classType: OtherPlayer })
 
@@ -441,15 +468,25 @@ export default class Game extends Phaser.Scene {
   }
 
   // Move to another floor (from the floor selector or the stairs). Others on other floors vanish.
+  // Show only the furniture that belongs to this floor's theme; hide the rest (and disable any
+  // collider on the hidden pieces so there are no invisible walls where furniture used to be).
+  private applyFloorFurniture(floor: number) {
+    const allow = FLOOR_FURNITURE[floor] || FLOOR_FURNITURE[1]
+    this.furnitureSprites.forEach((s) => {
+      const show = allow.has((s.getData('cat') as string) || 'MISC')
+      ;(s as any).setVisible?.(show)
+      const body = (s as any).body
+      if (body) body.enable = show
+    })
+  }
+
   // Give each floor a distinct look on the shared map: recolour the floor + furniture and hide
   // some decorative furniture, so the three floors don't feel identical.
   private applyFloorTheme(floor: number) {
-    const tint = floor === 2 ? 0x9fc0ff : floor === 3 ? 0xffcf9c : 0xffffff
+    // Subtle per-floor wash on top of the different furniture (F2 cool, F3 warm, F1 neutral).
+    const tint = floor === 2 ? 0xd6e4ff : floor === 3 ? 0xffe9cf : 0xffffff
     this.groundLayer?.forEachTile((t) => { t.tint = tint })
     this.tintTargets.forEach((g) => g.getChildren().forEach((c) => (c as any).setTint?.(tint)))
-    // Floor 2 (Focus) is sparse — hide the office decor; Floor 3 (Social) swaps out the generic decor.
-    this.decorGroups.Objects?.getChildren().forEach((c) => (c as any).setVisible?.(floor !== 2))
-    this.decorGroups.GenericObjects?.getChildren().forEach((c) => (c as any).setVisible?.(floor !== 3))
   }
 
   changeFloor(n: number) {
@@ -461,6 +498,7 @@ export default class Game extends Phaser.Scene {
     this.network.setFloor(n)
     this.otherPlayerMap.forEach((_op, id) => this.applyFloorFor(id))
     this.applyFloorTheme(n)
+    this.applyFloorFurniture(n)
     this.drawZones()
     this.drawDoors()
     if (this.editMode) this.buildEditHandles()
@@ -963,12 +1001,17 @@ export default class Game extends Phaser.Scene {
   ): Phaser.Physics.Arcade.StaticGroup {
     const group = this.physics.add.staticGroup()
     const objectLayer = this.map.getObjectLayer(objectLayerName)
+    const firstgid = this.map.getTileset(tilesetName).firstgid
     objectLayer.objects.forEach((object) => {
       const actualX = object.x! + object.width! * 0.5
       const actualY = object.y! - object.height! * 0.5
-      group
-        .get(actualX, actualY, key, object.gid! - this.map.getTileset(tilesetName).firstgid)
-        .setDepth(actualY)
+      const frameIdx = object.gid! - firstgid
+      const item = group.get(actualX, actualY, key, frameIdx).setDepth(actualY)
+      // Tag furniture so we can theme each floor by category (walls/basement structure excepted).
+      if (key === 'office' || key === 'generic' || key === 'basement') {
+        item.setData('cat', furnitureCategory(key, Math.floor(frameIdx / 16)))
+        this.furnitureSprites.push(item)
+      }
     })
     if (this.myPlayer && collidable)
       this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], group)
