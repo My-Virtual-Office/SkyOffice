@@ -240,17 +240,6 @@ export default function OfficeHUD() {
 
   const togglePresent = () => gameScene()?.network?.setSpotlight(!presenting)
 
-  // Floor switcher (stairs in-world also change this via FLOOR_CHANGED).
-  const [floor, setFloor] = useState(1)
-  useEffect(() => {
-    const onFloor = (n: number) => setFloor(n)
-    phaserEvents.on(Event.FLOOR_CHANGED, onFloor)
-    return () => {
-      phaserEvents.off(Event.FLOOR_CHANGED, onFloor)
-    }
-  }, [])
-  const goFloor = (n: number) => { gameScene()?.changeFloor?.(n); setFloor(n) }
-
   // The room I'm standing in — used to gate "Present" to presentation-capable rooms only.
   const [presentRoom, setPresentRoom] = useState(false)
   useEffect(() => {
@@ -297,25 +286,13 @@ export default function OfficeHUD() {
 
   return (
     <Bar>
-      <FloorGroup>
-        <span className="fl-lbl">Floor</span>
-        {[1, 2, 3].map((n) => (
-          <button key={n} className={floor === n ? 'on' : ''} onClick={() => goFloor(n)} title={`Go to floor ${n}`}>
-            {n}
-          </button>
-        ))}
-      </FloorGroup>
-
       <DeskBtn onClick={goToDesk} title="Move your character to your desk">
         <HomeIcon style={{ fontSize: 18 }} /> Go to my desk
       </DeskBtn>
 
-      {/* Claiming a desk only makes sense on the office floor. */}
-      {floor === 3 && (
-        <StatusBtn dot="#7c5cf0" onClick={claimDeskHere} title="Reserve your current spot as your desk">
-          📌 Claim desk here
-        </StatusBtn>
-      )}
+      <StatusBtn dot="#7c5cf0" onClick={claimDeskHere} title="Reserve your current spot as your desk">
+        📌 Claim desk here
+      </StatusBtn>
 
       {/* Present is only available inside a presentation-capable room (a screen/whiteboard). */}
       {(presentRoom || presenting) && (

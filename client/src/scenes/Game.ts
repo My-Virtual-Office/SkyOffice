@@ -51,31 +51,15 @@ export const ZONE_STYLE: Record<string, { color: number; icon: string; knock: bo
 }
 const zoneStyle = (type: string) => ZONE_STYLE[type] || ZONE_STYLE.OPEN
 
-// Each floor has a clear, single purpose. Rooms are named + carry metadata (capacity/status/whether
-// they can present) so the floor's purpose is recognisable from the entrance labels alone.
+// SINGLE floor: one map holds every zone (games, café, meetings, office). Rooms are named + carry
+// metadata (capacity/status/present) so each area's purpose is clear from its entrance label.
 const FLOOR_ZONES: Record<number, OfficeZone[]> = {
-  // Floor 1 — Entertainment & social.
   1: [
-    { name: 'Games Lounge', type: 'SOCIAL', x: 200, y: 80, w: 360, h: 350 },
-    { name: 'Console Lounge', type: 'SOCIAL', x: 820, y: 80, w: 360, h: 300, present: true },
-    { name: 'Social Hall & Café', type: 'SOCIAL', x: 820, y: 450, w: 380, h: 390 },
-    { name: 'Mini Cinema / Karaoke', type: 'SOCIAL', x: 200, y: 560, w: 360, h: 300, present: true },
-  ],
-  // Floor 2 — Meetings, focus & recharge.
-  2: [
-    { name: 'Focus Suite', type: 'FOCUS_AREA', x: 200, y: 80, w: 360, h: 350 },
-    { name: 'Recharge Lounge', type: 'SOCIAL', x: 820, y: 80, w: 360, h: 290 },
-    { name: 'Boardroom', type: 'MEETING_ROOM', x: 180, y: 560, w: 400, h: 300, capacity: 10, status: 'Available', present: true },
-    { name: 'Meeting Room', type: 'MEETING_ROOM', x: 840, y: 440, w: 340, h: 210, capacity: 6, status: 'Available', present: true },
-    { name: 'Huddle A', type: 'MEETING_ROOM', x: 840, y: 680, w: 165, h: 160, capacity: 4, status: 'Available', present: true },
-    { name: 'Huddle B', type: 'MEETING_ROOM', x: 1015, y: 680, w: 165, h: 160, capacity: 4, status: 'Available', present: true },
-  ],
-  // Floor 3 — Office & PC workstations.
-  3: [
-    { name: 'Quiet Coding', type: 'FOCUS_AREA', x: 200, y: 80, w: 340, h: 300 },
-    { name: 'Manager Office', type: 'TEAM', x: 1030, y: 80, w: 210, h: 220, capacity: 3 },
-    { name: 'Open Office', type: 'OPEN', x: 720, y: 330, w: 500, h: 510, capacity: 12 },
-    { name: 'Computer Lab', type: 'MEETING_ROOM', x: 200, y: 520, w: 360, h: 320, capacity: 8, present: true },
+    { name: 'Games Lounge', type: 'SOCIAL', x: 40, y: 60, w: 360, h: 380 },
+    { name: 'Meeting Room', type: 'MEETING_ROOM', x: 440, y: 60, w: 290, h: 360, capacity: 6, status: 'Available', present: true },
+    { name: 'Café & Social', type: 'SOCIAL', x: 440, y: 470, w: 290, h: 420 },
+    { name: 'Boardroom', type: 'MEETING_ROOM', x: 40, y: 560, w: 380, h: 340, capacity: 10, status: 'Available', present: true },
+    { name: 'Open Office', type: 'OPEN', x: 760, y: 90, w: 470, h: 800, capacity: 12 },
   ],
 }
 const DEFAULT_ZONES: OfficeZone[] = FLOOR_ZONES[1]
@@ -94,10 +78,12 @@ function furnitureRegion(x: number, y: number): string {
 //  F1 Entertainment = lounge (pool), no meeting table, no office desks
 //  F2 Café/Social   = the big social/meeting table, no pool, no office desks
 //  F3 Office        = workstations + boardroom, no pool
+// Single floor: show the real lounge (pool/sofas), the conference table and all the common decor;
+// the office area is furnished by the reserved workstations, and café seating fills the gaps.
 const FLOOR_REGIONS: Record<number, Set<string>> = {
-  1: new Set(['COMMON', 'LOUNGE']),
+  1: new Set(['COMMON', 'LOUNGE', 'MEETING']),
   2: new Set(['COMMON', 'MEETING']),
-  3: new Set(['COMMON']), // office floor is furnished by the 20 reserved workstations instead
+  3: new Set(['COMMON']),
 }
 
 // So no floor looks half-empty: after hiding the off-theme regions, fill the emptied space by
@@ -140,7 +126,7 @@ export default class Game extends Phaser.Scene {
   // by their rank among all members, so nobody shares a desk.
   private deskSpots: { x: number; y: number }[] = []
   private memberRank = 0
-  private readonly DESK_FLOOR = 3
+  private readonly DESK_FLOOR = 1
   // The office floor's fixed workstations (PC + chair) — one reserved desk per member.
   private workstations: Phaser.GameObjects.GameObject[] = []
   private deskNameplates: Phaser.GameObjects.Container[] = []
@@ -177,10 +163,8 @@ export default class Game extends Phaser.Scene {
   private floor = 1
   private otherFloors = new Map<string, number>()
   // Physical stairs on the office's bottom staircase (walkable strip x 608–1248, y ≥ 800).
-  private floorPortals: { x: number; y: number; dir: 'up' | 'down' }[] = [
-    { x: 665, y: 875, dir: 'up' },
-    { x: 765, y: 875, dir: 'down' },
-  ]
+  // Single floor now — no elevator/stairs, so there are no floor portals.
+  private floorPortals: { x: number; y: number; dir: 'up' | 'down' }[] = []
   private floorPortalObjs: Phaser.GameObjects.GameObject[] = []
   private onPortalIdx: number | null = null
   // Spotlight / broadcast
@@ -1055,8 +1039,9 @@ export default class Game extends Phaser.Scene {
     this.workstations = []
     this.deskNameplates = []
     this.deskSpots = []
-    const cols = [150, 320, 490, 660, 830, 1000, 1170]
-    const rows = [170, 320, 470, 620, 770, 880]
+    // Workstations live in the Open Office on the right side of the single floor.
+    const cols = [790, 920, 1050, 1180]
+    const rows = [180, 320, 460, 600, 740, 870]
     for (const y of rows) {
       for (const x of cols) {
         if (this.deskSpots.length >= this.DESK_COUNT) break
@@ -1101,14 +1086,14 @@ export default class Game extends Phaser.Scene {
 
   private buildSeatingGrid(tableColor: number, tw: number, th: number): Phaser.GameObjects.GameObject[] {
     const out: Phaser.GameObjects.GameObject[] = []
-    // A denser grid so the rooms actually feel furnished (not a few tables in a big empty hall).
+    // Café/social seating lives on the LEFT/centre; the right side is the Open Office (workstations).
     const cols: number[] = []
-    for (let x = 150; x <= 1200; x += 128) cols.push(x)
+    for (let x = 110; x <= 610; x += 120) cols.push(x)
     const rows: number[] = []
     for (let y = 170; y <= 860; y += 122) rows.push(y)
     for (const y of rows) {
       for (const x of cols) {
-        // Keep the central corridor + elevator clear so there's always a walkable route.
+        // Keep the central corridor clear so there's always a walkable route.
         if (x >= 620 && x <= 810) continue
         const t = this.groundLayer?.getTileAtWorldXY(x, y)
         if (!t || t.collides || !this.floorTileIndices.has(t.index)) continue
