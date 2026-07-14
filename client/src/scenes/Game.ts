@@ -14,7 +14,7 @@ import MyPlayer from '../characters/MyPlayer'
 import OtherPlayer from '../characters/OtherPlayer'
 import PlayerSelector from '../characters/PlayerSelector'
 import Network from '../services/Network'
-import { MyDesk, getMyDesk, WORKSPACE_ID } from '../services/Api'
+import { MyDesk, getMyDesk, getWorkspaceDesks, claimDesk, WORKSPACE_ID } from '../services/Api'
 import { IPlayer } from '../../../types/IOfficeState'
 import { PlayerBehavior } from '../../../types/PlayerBehavior'
 import { ItemType } from '../../../types/Items'
@@ -44,6 +44,7 @@ export default class Game extends Phaser.Scene {
   private voiceZone?: Phaser.GameObjects.Arc
   private deskPos = { x: 705, y: 500 }
   private lastStatusKey = ''
+  private reservedDesks: { x: number; y: number; name: string }[] = []
 
   constructor() {
     super('game')
@@ -96,9 +97,11 @@ export default class Game extends Phaser.Scene {
     const groundLayer = this.map.createLayer('Ground', FloorAndGround)
     groundLayer.setCollisionByProperty({ collides: true })
 
-    // Identity (name + avatar) comes from the user's desk; everyone enters at the office lobby.
+    // Identity (name + avatar) comes from the user's desk; spawn at the claimed desk if any.
     const avatar = this.desk.avatarCharacter.toLowerCase()
-    this.myPlayer = this.add.myPlayer(705, 500, avatar, this.network.mySessionId)
+    const spawnX = this.desk.positionX || 705
+    const spawnY = this.desk.positionY || 500
+    this.myPlayer = this.add.myPlayer(spawnX, spawnY, avatar, this.network.mySessionId)
     this.playerSelector = new PlayerSelector(this, 0, 0, 16, 16)
 
     // Chairs from the Tiled object layer.
@@ -205,6 +208,44 @@ export default class Game extends Phaser.Scene {
 
     this.addAtmosphere()
     this.startStatusSync()
+    this.loadReservedDesks()
+  }
+
+  // Other members' claimed desk positions — chairs there are reserved.
+  private async loadReservedDesks() {
+    try {
+      const desks = await getWorkspaceDesks(WORKSPACE_ID)
+      this.reservedDesks = desks
+        .filter((d) => d.userId !== this.desk.userId && d.positionX && d.positionY)
+        .map((d) => ({ x: d.positionX, y: d.positionY, name: d.fullName || `User ${d.userId}` }))
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  // Owner's name if (x,y) is another member's reserved desk, else null.
+  reservedDeskAt(x: number, y: number): string | null {
+    for (const d of this.reservedDesks) {
+      if (Phaser.Math.Distance.Between(x, y, d.x, d.y) < 48) return d.name
+    }
+    return null
+  }
+
+  // "Claim this desk" (from the HUD): reserve my current spot.
+  async claimMyDesk() {
+    if (!this.myPlayer || !this.desk?.id) return
+    const x = Math.round(this.myPlayer.x)
+    const y = Math.round(this.myPlayer.y)
+    try {
+      await claimDesk(WORKSPACE_ID, this.desk.id, x, y)
+      this.desk.positionX = x
+      this.desk.positionY = y
+      this.deskPos = { x, y }
+      this.cameras.main.flash(220, 40, 130, 90)
+      this.loadReservedDesks()
+    } catch {
+      /* ignore */
+    }
   }
 
   // Poll my desk so a status changed in the web app reflects live in the office.
