@@ -89,10 +89,10 @@ export default class Game extends Phaser.Scene {
   // Multiple floors: which floor I'm on; others on a different floor are hidden.
   private floor = 1
   private otherFloors = new Map<string, number>()
-  // Physical stairs: step on the "up"/"down" pad to change floors.
+  // Physical stairs (near the office's bottom staircase): step on a pad to change floors.
   private floorPortals: { x: number; y: number; dir: 'up' | 'down' }[] = [
-    { x: 745, y: 655, dir: 'up' },
-    { x: 615, y: 655, dir: 'down' },
+    { x: 360, y: 800, dir: 'up' },
+    { x: 460, y: 800, dir: 'down' },
   ]
   private floorPortalObjs: Phaser.GameObjects.GameObject[] = []
   private onPortalIdx: number | null = null
