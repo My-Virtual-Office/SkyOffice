@@ -149,8 +149,9 @@ export default class Game extends Phaser.Scene {
   private decorGroups: Record<string, Phaser.Physics.Arcade.StaticGroup> = {}
   // Every decorative furniture sprite, tagged with a region, so we can show a themed set per floor.
   private furnitureSprites: Phaser.GameObjects.GameObject[] = []
-  // Decorative furniture copies stamped in to fill each floor's emptied regions (rebuilt per floor).
-  private floorClones: Phaser.GameObjects.GameObject[] = []
+  // Solid furniture copies stamped in to fill each floor (rebuilt per floor); they collide with the
+  // player so you walk around them — you can't step onto a pool table or a desk.
+  private cloneGroup?: Phaser.Physics.Arcade.StaticGroup
   // Ground-tile indices that count as real, walkable office floor (sampled under real furniture),
   // so fill-clones never land on the sky/clouds around the building.
   private floorTileIndices = new Set<number>()
@@ -235,6 +236,10 @@ export default class Game extends Phaser.Scene {
     const spawnY = this.desk.positionY || 500
     this.myPlayer = this.add.myPlayer(spawnX, spawnY, avatar, this.network.mySessionId)
     this.playerSelector = new PlayerSelector(this, 0, 0, 16, 16)
+
+    // Solid fill-furniture group (collides with the player); refilled per floor.
+    this.cloneGroup = this.physics.add.staticGroup()
+    this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], this.cloneGroup)
 
     // Chairs from the Tiled object layer.
     const chairs = this.physics.add.staticGroup({ classType: Chair })
@@ -516,19 +521,19 @@ export default class Game extends Phaser.Scene {
       const body = (s as any).body
       if (body) body.enable = show
     })
-    // Refurnish the WHOLE floor with decorative copies of this floor's signature area, so no
-    // walkable spot is left empty (copies only land on open floor — never on walls or the sky).
-    this.floorClones.forEach((c) => c.destroy())
-    this.floorClones = []
+    // Refurnish the WHOLE floor with SOLID copies of this floor's signature area, laid out on a grid
+    // with aisles so it stays navigable (copies land only on real floor, never walls or sky).
+    this.cloneGroup?.clear(true, true)
     const tint = floor === 2 ? 0xd6e4ff : floor === 3 ? 0xffe9cf : 0xffffff
     const src = REGION_BOX[FLOOR_SIGNATURE[floor]]
     if (src) this.tileFloor(src, tint)
   }
 
-  // Tile the signature area across the whole map on a grid (with overlap) to fill every floor.
+  // Tile the signature area across the map on a grid (no overlap → furniture clumps with walking
+  // aisles between them) so every floor is furnished without becoming a maze.
   private tileFloor(src: { x: number; y: number; w: number; h: number }, tint: number) {
-    const stepX = Math.max(120, Math.round(src.w * 0.78))
-    const stepY = Math.max(120, Math.round(src.h * 0.78))
+    const stepX = Math.max(180, src.w)
+    const stepY = Math.max(180, src.h)
     for (let gy = 24; gy < this.map.heightInPixels - 24; gy += stepY) {
       for (let gx = 24; gx < this.map.widthInPixels - 24; gx += stepX) {
         this.cloneBox(src, gx - src.x, gy - src.y, tint)
@@ -536,8 +541,8 @@ export default class Game extends Phaser.Scene {
     }
   }
 
-  // Stamp decorative copies of every furniture object inside `src` at an (dx,dy) offset. Copies
-  // carry no physics body (walk-through) and only land on open, walkable floor tiles.
+  // Stamp SOLID copies of every furniture object inside `src` at an (dx,dy) offset. Copies collide
+  // with the player, only land on real walkable floor, and never block the desk or the stairs.
   private cloneBox(src: { x: number; y: number; w: number; h: number }, dx: number, dy: number, tint: number) {
     for (const cfg of CLONE_LAYERS) {
       const layer = this.map.getObjectLayer(cfg.layer)
@@ -553,8 +558,12 @@ export default class Game extends Phaser.Scene {
         // Only place on real office floor — skip walls, gaps, and the surrounding sky/clouds.
         const t = this.groundLayer?.getTileAtWorldXY(nx, ny)
         if (!t || t.collides || !this.floorTileIndices.has(t.index)) continue
-        const img = this.add.image(nx, ny, cfg.key, o.gid! - firstgid).setDepth(ny).setTint(tint)
-        this.floorClones.push(img)
+        // Keep my desk, wherever I'm standing, and the staircases clear so I'm never boxed in.
+        if (Phaser.Math.Distance.Between(nx, ny, this.deskPos.x, this.deskPos.y) < 80) continue
+        if (this.myPlayer && Phaser.Math.Distance.Between(nx, ny, this.myPlayer.x, this.myPlayer.y) < 70) continue
+        if (this.floorPortals.some((p) => Phaser.Math.Distance.Between(nx, ny, p.x, p.y) < 72)) continue
+        const img = this.cloneGroup!.create(nx, ny, cfg.key, o.gid! - firstgid) as Phaser.Physics.Arcade.Sprite
+        img.setDepth(ny).setTint(tint)
       }
     }
   }
