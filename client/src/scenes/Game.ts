@@ -102,12 +102,8 @@ const REGION_BOX: Record<string, { x: number; y: number; w: number; h: number }>
   MEETING: { x: 40, y: 590, w: 640, h: 370 }, // conference table (bottom-left)
   OFFICE: { x: 840, y: 430, w: 440, h: 530 }, // workstations (right)
 }
-// Per floor: clone REGION_BOX[src] shifted by (dx,dy) to refurnish the hidden regions.
-const FLOOR_FILL: Record<number, { src: string; dx: number; dy: number }[]> = {
-  1: [{ src: 'LOUNGE', dx: 730, dy: 460 }, { src: 'LOUNGE', dx: 20, dy: 540 }], // lounge → office + meeting
-  2: [{ src: 'MEETING', dx: 710, dy: -80 }, { src: 'MEETING', dx: -20, dy: -540 }], // tables → office + lounge
-  3: [{ src: 'OFFICE', dx: -730, dy: -460 }], // desks → lounge (open-plan office)
-}
+// Each floor's signature area — tiled across the WHOLE walkable floor so nothing is left bare.
+const FLOOR_SIGNATURE: Record<number, string> = { 1: 'LOUNGE', 2: 'MEETING', 3: 'OFFICE' }
 // Object layers to clone from, with the spritesheet key + tileset each uses.
 const CLONE_LAYERS: { layer: string; key: string; ts: string }[] = [
   { layer: 'ObjectsOnCollide', key: 'office', ts: 'Modern_Office_Black_Shadow' },
@@ -503,20 +499,29 @@ export default class Game extends Phaser.Scene {
       const body = (s as any).body
       if (body) body.enable = show
     })
-    // Refurnish the emptied regions with decorative clones of this floor's signature area.
+    // Refurnish the WHOLE floor with decorative copies of this floor's signature area, so no
+    // walkable spot is left empty (copies only land on open floor — never on walls or the sky).
     this.floorClones.forEach((c) => c.destroy())
     this.floorClones = []
     const tint = floor === 2 ? 0xd6e4ff : floor === 3 ? 0xffe9cf : 0xffffff
-    for (const fill of FLOOR_FILL[floor] || []) {
-      this.cloneBox(REGION_BOX[fill.src], fill.dx, fill.dy, tint)
+    const src = REGION_BOX[FLOOR_SIGNATURE[floor]]
+    if (src) this.tileFloor(src, tint)
+  }
+
+  // Tile the signature area across the whole map on a grid (with overlap) to fill every floor.
+  private tileFloor(src: { x: number; y: number; w: number; h: number }, tint: number) {
+    const stepX = Math.max(120, Math.round(src.w * 0.78))
+    const stepY = Math.max(120, Math.round(src.h * 0.78))
+    for (let gy = 24; gy < this.map.heightInPixels - 24; gy += stepY) {
+      for (let gx = 24; gx < this.map.widthInPixels - 24; gx += stepX) {
+        this.cloneBox(src, gx - src.x, gy - src.y, tint)
+      }
     }
   }
 
   // Stamp decorative copies of every furniture object inside `src` at an (dx,dy) offset. Copies
-  // carry no physics body (you can walk through them) and are clipped to the map bounds.
+  // carry no physics body (walk-through) and only land on open, walkable floor tiles.
   private cloneBox(src: { x: number; y: number; w: number; h: number }, dx: number, dy: number, tint: number) {
-    const mapW = this.map.widthInPixels
-    const mapH = this.map.heightInPixels
     for (const cfg of CLONE_LAYERS) {
       const layer = this.map.getObjectLayer(cfg.layer)
       if (!layer) continue
@@ -528,7 +533,9 @@ export default class Game extends Phaser.Scene {
         if (ox < src.x || ox >= src.x + src.w || oy < src.y || oy >= src.y + src.h) continue
         const nx = ox + dx
         const ny = oy + dy
-        if (nx < 8 || nx > mapW - 8 || ny < 8 || ny > mapH - 8) continue
+        // Only place on open, walkable floor — skip walls (collides) and the sky (no ground tile).
+        const t = this.groundLayer?.getTileAtWorldXY(nx, ny)
+        if (!t || t.collides) continue
         const img = this.add.image(nx, ny, cfg.key, o.gid! - firstgid).setDepth(ny).setTint(tint)
         this.floorClones.push(img)
       }
