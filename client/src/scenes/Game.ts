@@ -395,31 +395,54 @@ export default class Game extends Phaser.Scene {
     return this.floor
   }
 
-  // Draw the up/down stair pads with floating signs.
+  // Clean teleport-pad markers for the stairs: a soft pulsing glow, a crisp chevron,
+  // and a tidy label pill — styled to fit the pixel-art office.
   private drawFloorPortals() {
     this.floorPortalObjs.forEach((o) => o.destroy())
     this.floorPortalObjs = []
     for (const p of this.floorPortals) {
       const color = p.dir === 'up' ? 0x5b8def : 0x8b5cf6
-      const pad = this.add
-        .circle(p.x, p.y, 22, color, 0.18)
-        .setStrokeStyle(2.5, color, 0.9)
+      const up = p.dir === 'up'
+
+      // Floor disc (like a lit pad) + a faint pulsing halo.
+      const halo = this.add.circle(p.x, p.y, 21, color, 0.14).setDepth(0.5)
+      const disc = this.add
+        .circle(p.x, p.y, 15, color, 0.92)
+        .setStrokeStyle(2, 0xffffff, 0.85)
         .setDepth(0.6)
-      const arrow = this.add
-        .text(p.x, p.y, p.dir === 'up' ? '⬆️' : '⬇️', { fontSize: '20px' })
-        .setOrigin(0.5)
-        .setDepth(0.7)
-      const label = this.add
-        .text(p.x, p.y - 40, p.dir === 'up' ? 'Floor up' : 'Floor down', {
+      this.tweens.add({
+        targets: halo,
+        scale: { from: 0.85, to: 1.35 },
+        alpha: { from: 0.28, to: 0 },
+        duration: 1500,
+        repeat: -1,
+        ease: 'Sine.easeOut',
+      })
+
+      // Crisp chevron drawn as a triangle (no emoji), white on the disc.
+      const chevron = up
+        ? this.add.triangle(p.x, p.y + 1, 0, 6, 8, -5, -8, -5, 0xffffff)
+        : this.add.triangle(p.x, p.y - 1, 0, -6, 8, 5, -8, 5, 0xffffff)
+      chevron.setDepth(0.7)
+
+      // Minimal label pill above the pad, sized to its text.
+      const text = this.add
+        .text(0, 0, up ? 'Floor up' : 'Floor down', {
           fontFamily: 'Font_Pixel, Arial, sans-serif',
-          fontSize: '12px',
+          fontSize: '11px',
           color: '#ffffff',
-          backgroundColor: p.dir === 'up' ? '#5b8def' : '#8b5cf6',
-          padding: { x: 6, y: 3 },
         })
         .setOrigin(0.5)
-        .setDepth(0.7)
-      this.floorPortalObjs.push(pad, arrow, label)
+      const pw = text.width + 20
+      const ph = 20
+      const pill = this.add.graphics()
+      pill.fillStyle(0x1a1c26, 0.94)
+      pill.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 10)
+      pill.lineStyle(1.5, color, 0.9)
+      pill.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, 10)
+      const label = this.add.container(p.x, p.y - 34, [pill, text]).setDepth(0.7)
+
+      this.floorPortalObjs.push(halo, disc, chevron, label)
     }
   }
 

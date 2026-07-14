@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import styled from 'styled-components'
 import CloseIcon from '@mui/icons-material/Close'
-import AddIcon from '@mui/icons-material/Add'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 
 import { phaserEvents, Event } from '../events/EventCenter'
@@ -23,6 +22,16 @@ const TYPES = [
   { key: 'SOCIAL', label: '☕ Lounge' },
   { key: 'FOCUS_AREA', label: '🔒 Focus Room (knock)' },
   { key: 'OPEN', label: 'Open Area' },
+]
+
+// Pre-defined room templates you drop into the office (game-builder style).
+const TEMPLATES = [
+  { label: 'Meeting Room', type: 'MEETING_ROOM', w: 260, h: 180, icon: '📊', color: '#5b8def' },
+  { label: 'Collaboration', type: 'TEAM', w: 300, h: 220, icon: '🤝', color: '#2bac76' },
+  { label: 'Lounge', type: 'SOCIAL', w: 240, h: 160, icon: '☕', color: '#e8a33d' },
+  { label: 'Focus Room', type: 'FOCUS_AREA', w: 150, h: 150, icon: '🔒', color: '#8b5cf6' },
+  { label: 'Phone Booth', type: 'FOCUS_AREA', w: 96, h: 96, icon: '📞', color: '#8b5cf6' },
+  { label: 'Open Space', type: 'OPEN', w: 360, h: 260, icon: '🗺️', color: '#8b93a7' },
 ]
 
 const Panel = styled.div`
@@ -142,23 +151,49 @@ const Foot = styled.div`
   display: flex;
   flex-direction: column;
   gap: 8px;
-  .add {
+  .palette-head {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #9aa0a6;
+  }
+  .palette {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+  .tpl {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    width: 100%;
-    padding: 9px;
-    border: 1px dashed rgba(255, 255, 255, 0.25);
-    border-radius: 9px;
-    background: transparent;
+    gap: 3px;
+    padding: 9px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-top: 3px solid var(--c);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
     color: #e9ecf3;
-    font-weight: 600;
-    font-size: 13px;
     cursor: pointer;
-    &:hover {
-      background: rgba(255, 255, 255, 0.06);
-    }
+    transition: transform 0.1s, background 0.12s, box-shadow 0.12s;
+  }
+  .tpl:hover {
+    background: rgba(255, 255, 255, 0.08);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  }
+  .tpl-icon {
+    font-size: 20px;
+    line-height: 1;
+  }
+  .tpl-name {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-align: center;
+  }
+  .tpl-size {
+    font-size: 10px;
+    color: #9aa0a6;
   }
   .actions {
     display: flex;
@@ -215,9 +250,9 @@ export default function LayoutEditor({ onClose }: { onClose: () => void }) {
     apply(next)
   }
 
-  const addZone = () => {
+  const addTemplate = (t: { label: string; type: string; w: number; h: number }) => {
     const p = gameScene()?.newRoomSpot?.(zones.length) || { x: 520, y: 380 }
-    apply([...zones, { name: 'New Room', type: 'MEETING_ROOM', x: p.x, y: p.y, w: 240, h: 180 }])
+    apply([...zones, { name: t.label, type: t.type, x: p.x, y: p.y, w: t.w, h: t.h }])
   }
 
   const removeZone = (i: number) => apply(zones.filter((_, idx) => idx !== i))
@@ -309,9 +344,22 @@ export default function LayoutEditor({ onClose }: { onClose: () => void }) {
       </List>
 
       <Foot>
-        <button className="add" onClick={addZone}>
-          <AddIcon style={{ fontSize: 18 }} /> Add room
-        </button>
+        <div className="palette-head">Add a room — click a template, then drag it</div>
+        <div className="palette">
+          {TEMPLATES.map((t) => (
+            <button
+              key={t.label}
+              className="tpl"
+              style={{ ['--c' as any]: t.color }}
+              onClick={() => addTemplate(t)}
+              title={`Add a ${t.label}`}
+            >
+              <span className="tpl-icon">{t.icon}</span>
+              <span className="tpl-name">{t.label}</span>
+              <span className="tpl-size">{t.w}×{t.h}</span>
+            </button>
+          ))}
+        </div>
         <div className="actions">
           <button className="cancel" onClick={onClose}>
             Cancel
