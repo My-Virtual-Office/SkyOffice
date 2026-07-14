@@ -207,6 +207,11 @@ export default class Network {
       phaserEvents.emit(Event.UPDATE_DIALOG_BUBBLE, clientId, content)
     })
 
+    // when a user sends an emote/reaction
+    this.room.onMessage(Message.REACTION, ({ clientId, emoji }) => {
+      phaserEvents.emit(Event.PLAYER_REACTION, clientId, emoji)
+    })
+
     // when a peer disconnects with myPeer
     this.room.onMessage(Message.DISCONNECT_STREAM, (clientId: string) => {
       this.webRTC?.deleteOnCalledVideoStream(clientId)
@@ -281,6 +286,15 @@ export default class Network {
   // method to broadcast a presence-status change to the room (ring + floating label)
   updateStatus(status: string, statusEmoji: string, statusText: string) {
     this.room?.send(Message.UPDATE_PLAYER_STATUS, { status, statusEmoji, statusText })
+  }
+
+  // method to broadcast an ephemeral emote/reaction
+  sendReaction(emoji: string) {
+    this.room?.send(Message.REACTION, { emoji })
+  }
+
+  onReaction(callback: (clientId: string, emoji: string) => void, context?: any) {
+    phaserEvents.on(Event.PLAYER_REACTION, callback, context)
   }
 
   // method to send ready-to-connect signal to Colyseus server

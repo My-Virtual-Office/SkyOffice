@@ -12,4 +12,5 @@ export enum Message {
   ADD_CHAT_MESSAGE,
   SEND_ROOM_DATA,
   UPDATE_PLAYER_STATUS,
+  REACTION,
 }
