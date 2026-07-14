@@ -1,0 +1,5 @@
+# Build context hygiene for the SkyOffice server + client images.
+**/node_modules
+**/.git
+client/dist
+*.log

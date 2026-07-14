@@ -14,7 +14,7 @@ import MyPlayer from '../characters/MyPlayer'
 import OtherPlayer from '../characters/OtherPlayer'
 import PlayerSelector from '../characters/PlayerSelector'
 import Network from '../services/Network'
-import { MyDesk, getMyDesk, getWorkspaceDesks, claimDesk, WORKSPACE_ID } from '../services/Api'
+import { MyDesk, getMyDesk, getWorkspaceDesks, claimDesk, getLayout, WORKSPACE_ID } from '../services/Api'
 import { IPlayer } from '../../../types/IOfficeState'
 import { PlayerBehavior } from '../../../types/PlayerBehavior'
 import { ItemType } from '../../../types/Items'
@@ -23,9 +23,39 @@ import store from '../stores'
 import { setFocused, setShowChat } from '../stores/ChatStore'
 import { setLoggedIn } from '../stores/UserStore'
 import { NavKeys, Keyboard } from '../../../types/KeyboardState'
+import { phaserEvents, Event } from '../events/EventCenter'
 
 // Radius (px) of the proximity voice zone drawn around the local player.
 const VOICE_ZONE_RADIUS = 150
+
+// A named area of the office. Coordinates are in world pixels (the bundled map is 1280×960).
+export interface OfficeZone {
+  name: string
+  type: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+// Per-type appearance + behaviour. `knock` marks a private room you must be admitted into.
+export const ZONE_STYLE: Record<string, { color: number; label: string; knock: boolean }> = {
+  MEETING_ROOM: { color: 0x5b8def, label: '📊 Meeting Room', knock: false },
+  TEAM: { color: 0x2bac76, label: '🤝 Collaboration', knock: false },
+  SOCIAL: { color: 0xe8a33d, label: '☕ Lounge', knock: false },
+  FOCUS_AREA: { color: 0x8b5cf6, label: '🔒 Focus Room', knock: true },
+  OPEN: { color: 0x8b93a7, label: 'Open Area', knock: false },
+}
+const zoneStyle = (type: string) => ZONE_STYLE[type] || ZONE_STYLE.OPEN
+
+// Sensible starting rooms mapped onto the bundled office (whiteboards up top, computers lower-right,
+// vending machine top-left). Admins can reposition these with the layout editor; they persist.
+const DEFAULT_ZONES: OfficeZone[] = [
+  { name: 'Meeting Room', type: 'MEETING_ROOM', x: 460, y: 60, w: 500, h: 420 },
+  { name: 'Collaboration', type: 'TEAM', x: 912, y: 512, w: 300, h: 320 },
+  { name: 'Lounge', type: 'SOCIAL', x: 250, y: 120, w: 260, h: 220 },
+  { name: 'Focus Room', type: 'FOCUS_AREA', x: 200, y: 560, w: 330, h: 300 },
+]
 
 export default class Game extends Phaser.Scene {
   network!: Network
@@ -45,6 +75,17 @@ export default class Game extends Phaser.Scene {
   private deskPos = { x: 705, y: 500 }
   private lastStatusKey = ''
   private reservedDesks: { x: number; y: number; name: string }[] = []
+  private keyK!: Phaser.Input.Keyboard.Key
+  // Rooms / zones
+  private zones: OfficeZone[] = []
+  private zoneGraphics?: Phaser.GameObjects.Graphics
+  private zoneLabels: Phaser.GameObjects.Text[] = []
+  private currentZone: OfficeZone | null = null
+  private admittedZones = new Set<string>()
+  private lastKnockAt = 0
+  // Spotlight / broadcast
+  private spotlightId = ''
+  private spotlightRing?: Phaser.GameObjects.Arc
 
   constructor() {
     super('game')
@@ -59,6 +100,7 @@ export default class Game extends Phaser.Scene {
     // maybe we can have a dedicated method for adding keys if more keys are needed in the future
     this.keyE = this.input.keyboard.addKey('E')
     this.keyR = this.input.keyboard.addKey('R')
+    this.keyK = this.input.keyboard.addKey('K')
     this.input.keyboard.disableGlobalCapture()
     this.input.keyboard.on('keydown-ENTER', (event) => {
       store.dispatch(setShowChat(true))
@@ -209,6 +251,162 @@ export default class Game extends Phaser.Scene {
     this.addAtmosphere()
     this.startStatusSync()
     this.loadReservedDesks()
+    this.loadZones()
+    this.registerRoomListeners()
+  }
+
+  // ── Rooms / zones ────────────────────────────────────────────────────────────────────────────
+
+  // Load room zones (admin-defined, persisted in the backend layout); fall back to sensible
+  // defaults on the bundled map. Only pixel-scale zones are trusted (guards legacy tile-unit data).
+  private async loadZones() {
+    let zones = DEFAULT_ZONES
+    try {
+      const layout = await getLayout(WORKSPACE_ID)
+      const backend = (layout.zones || [])
+        .filter((z) => z.width > 64 && z.height > 64) // pixel-scale only
+        .map((z) => ({ name: z.name, type: z.type, x: z.x, y: z.y, w: z.width, h: z.height }))
+      if (backend.length) zones = backend
+    } catch {
+      /* backend layout optional — use defaults */
+    }
+    if (!this.scene.isActive()) return
+    this.zones = zones
+    this.drawZones()
+  }
+
+  // Paint each zone as a soft translucent rectangle with a floating label.
+  drawZones() {
+    this.zoneGraphics?.destroy()
+    this.zoneLabels.forEach((l) => l.destroy())
+    this.zoneLabels = []
+    const g = this.add.graphics().setDepth(1)
+    for (const z of this.zones) {
+      const st = zoneStyle(z.type)
+      g.fillStyle(st.color, 0.07)
+      g.fillRoundedRect(z.x, z.y, z.w, z.h, 10)
+      g.lineStyle(1.5, st.color, 0.4)
+      g.strokeRoundedRect(z.x, z.y, z.w, z.h, 10)
+      const label = this.add
+        .text(z.x + 8, z.y + 6, `${st.label}`, {
+          fontFamily: 'Font_Pixel, Arial, sans-serif',
+          fontSize: '13px',
+          color: '#e9ecf3',
+        })
+        .setDepth(1)
+        .setAlpha(0.85)
+      this.zoneLabels.push(label)
+    }
+    this.zoneGraphics = g
+  }
+
+  // Which zone (if any) contains a point.
+  private zoneAt(x: number, y: number): OfficeZone | null {
+    for (const z of this.zones) {
+      if (x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) return z
+    }
+    return null
+  }
+
+  // Is a private zone currently occupied by someone other than me?
+  private zoneOccupiedByOthers(z: OfficeZone): boolean {
+    let occupied = false
+    this.otherPlayerMap.forEach((op) => {
+      if (op.x >= z.x && op.x <= z.x + z.w && op.y >= z.y && op.y <= z.y + z.h) occupied = true
+    })
+    return occupied
+  }
+
+  // Called each frame: detect the room the local player is standing in and announce changes.
+  private updateCurrentZone() {
+    const z = this.zoneAt(this.myPlayer.x, this.myPlayer.y)
+    if (z === this.currentZone) return
+    this.currentZone = z
+    if (!z) {
+      phaserEvents.emit(Event.ROOM_CHANGED, null)
+      return
+    }
+    const st = zoneStyle(z.type)
+    const needsKnock = st.knock && !this.admittedZones.has(z.name) && this.zoneOccupiedByOthers(z)
+    phaserEvents.emit(Event.ROOM_CHANGED, {
+      name: z.name,
+      type: z.type,
+      label: st.label,
+      knock: st.knock,
+      needsKnock,
+    })
+  }
+
+  // Knock on the private room I'm standing in (from pressing K or the banner button).
+  knockCurrentZone() {
+    const z = this.currentZone
+    if (!z || !zoneStyle(z.type).knock) return
+    if (this.admittedZones.has(z.name)) return
+    const now = this.time.now
+    if (now - this.lastKnockAt < 4000) return // rate-limit knocking
+    this.lastKnockAt = now
+    this.network.knock(z.name, z.x, z.y, z.w, z.h)
+    this.cameras.main.flash(160, 60, 90, 160)
+  }
+
+  // Mark a room as admitted (after an occupant accepts my knock).
+  admitToZone(zoneName: string) {
+    this.admittedZones.add(zoneName)
+    if (this.currentZone?.name === zoneName) {
+      const st = zoneStyle(this.currentZone.type)
+      phaserEvents.emit(Event.ROOM_CHANGED, {
+        name: this.currentZone.name,
+        type: this.currentZone.type,
+        label: st.label,
+        knock: st.knock,
+        needsKnock: false,
+      })
+    }
+  }
+
+  // ── Spotlight / broadcast ────────────────────────────────────────────────────────────────────
+
+  private registerRoomListeners() {
+    phaserEvents.on(Event.SPOTLIGHT_CHANGED, this.handleSpotlight, this)
+    phaserEvents.on(Event.KNOCK_RESPONSE, this.handleKnockResponse, this)
+    this.events.once('shutdown', () => {
+      phaserEvents.off(Event.SPOTLIGHT_CHANGED, this.handleSpotlight, this)
+      phaserEvents.off(Event.KNOCK_RESPONSE, this.handleKnockResponse, this)
+    })
+  }
+
+  private handleSpotlight(sessionId: string) {
+    this.spotlightId = sessionId || ''
+    if (!this.spotlightId) {
+      this.spotlightRing?.destroy()
+      this.spotlightRing = undefined
+      return
+    }
+    if (!this.spotlightRing) {
+      this.spotlightRing = this.add
+        .circle(0, 0, 34, 0xffd24a, 0.12)
+        .setStrokeStyle(3, 0xffd24a, 0.9)
+        .setDepth(0.5)
+    }
+  }
+
+  private handleKnockResponse(_fromName: string, zoneName: string, accepted: boolean) {
+    if (accepted) {
+      this.admitToZone(zoneName)
+      this.cameras.main.flash(200, 40, 130, 90)
+    }
+  }
+
+  // Toggle my own spotlight (from the HUD).
+  toggleSpotlight() {
+    const on = this.spotlightId !== this.network.mySessionId
+    this.network.setSpotlight(on)
+  }
+
+  // Jump the camera/player to whoever is presenting.
+  goToSpotlight() {
+    if (!this.spotlightId || this.spotlightId === this.network.mySessionId) return
+    this.goToPlayer(this.spotlightId)
   }
 
   // Other members' claimed desk positions — chairs there are reserved.
@@ -469,6 +667,22 @@ export default class Game extends Phaser.Scene {
     if (this.myPlayer && this.network) {
       this.playerSelector.update(this.myPlayer, this.cursors)
       this.myPlayer.update(this.playerSelector, this.cursors, this.keyE, this.keyR, this.network)
+
+      // Room awareness: announce the zone the player is in; knock on private rooms with K.
+      this.updateCurrentZone()
+      if (Phaser.Input.Keyboard.JustDown(this.keyK)) this.knockCurrentZone()
+
+      // Keep the golden spotlight ring under whoever is currently presenting.
+      if (this.spotlightRing && this.spotlightId) {
+        const target =
+          this.spotlightId === this.network.mySessionId
+            ? this.myPlayer
+            : this.otherPlayerMap.get(this.spotlightId)
+        if (target) {
+          this.spotlightRing.setPosition(target.x, target.y + 8)
+          this.spotlightRing.setStrokeStyle(3, 0xffd24a, 0.6 + Math.abs(Math.sin(t / 350)) * 0.4)
+        }
+      }
 
       // Voice zone follows the player, pulses, and turns green when another
       // person is within range (i.e. you're in earshot / voice-connected).

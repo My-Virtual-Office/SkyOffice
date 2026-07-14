@@ -39,6 +39,8 @@ export class SkyOffice extends Room<OfficeState> {
   private latestPosition = new Map<number, { x: number; y: number }>()
   private positionTimer?: NodeJS.Timeout
   private presenceTimer?: NodeJS.Timeout
+  // Spotlight/broadcast: the sessionId currently presenting to the whole office ('' = nobody).
+  private spotlightSessionId = ''
 
   async onCreate(options: IWorkspaceJoinOptions) {
     this.workspaceId = Number(options.workspaceId)
@@ -190,6 +192,67 @@ export class SkyOffice extends Room<OfficeState> {
         { except: client }
       )
     })
+
+    // Spotlight/broadcast: one presenter at a time. Toggling on claims it (overriding any current
+    // presenter); toggling off only releases it if this client actually holds it.
+    this.onMessage(Message.SPOTLIGHT, (client, message: { on: boolean }) => {
+      if (message.on) {
+        this.spotlightSessionId = client.sessionId
+      } else if (this.spotlightSessionId === client.sessionId) {
+        this.spotlightSessionId = ''
+      }
+      this.broadcastSpotlight()
+    })
+
+    // Knock-to-enter: relay a knock to every OTHER player currently standing inside the private
+    // room's rectangle (geometry travels in the message — the server holds no zone config).
+    this.onMessage(
+      Message.KNOCK,
+      (client, message: { zoneName: string; x: number; y: number; w: number; h: number }) => {
+        const knocker = this.state.players.get(client.sessionId)
+        const fromName = knocker?.name || 'Someone'
+        this.clients.forEach((cli) => {
+          if (cli.sessionId === client.sessionId) return
+          const p = this.state.players.get(cli.sessionId)
+          if (!p) return
+          if (
+            p.x >= message.x &&
+            p.x <= message.x + message.w &&
+            p.y >= message.y &&
+            p.y <= message.y + message.h
+          ) {
+            cli.send(Message.KNOCK, {
+              fromId: client.sessionId,
+              fromName,
+              zoneName: message.zoneName,
+            })
+          }
+        })
+      }
+    )
+
+    // Knock-to-enter: an occupant answers — relay the verdict back to the knocker.
+    this.onMessage(
+      Message.KNOCK_RESPONSE,
+      (client, message: { toId: string; zoneName: string; accepted: boolean }) => {
+        const responder = this.state.players.get(client.sessionId)
+        const fromName = responder?.name || 'Someone'
+        const target = this.clients.find((c) => c.sessionId === message.toId)
+        target?.send(Message.KNOCK_RESPONSE, {
+          fromName,
+          zoneName: message.zoneName,
+          accepted: message.accepted,
+        })
+      }
+    )
+  }
+
+  // Tell everyone who (if anyone) currently holds the spotlight.
+  private broadcastSpotlight() {
+    const name = this.spotlightSessionId
+      ? this.state.players.get(this.spotlightSessionId)?.name || ''
+      : ''
+    this.broadcast(Message.SPOTLIGHT, { sessionId: this.spotlightSessionId, name })
   }
 
   /**
@@ -236,6 +299,12 @@ export class SkyOffice extends Room<OfficeState> {
     })
     // The fork gets workspace/room info from REST, so it registers no SEND_ROOM_DATA handler;
     // sending it just logged "onMessage() not registered for type" on every join.
+
+    // If a spotlight is already live, tell the newcomer so they see the presenter banner too.
+    if (this.spotlightSessionId) {
+      const name = this.state.players.get(this.spotlightSessionId)?.name || ''
+      client.send(Message.SPOTLIGHT, { sessionId: this.spotlightSessionId, name })
+    }
   }
 
   onLeave(client: Client, _consented: boolean) {
@@ -256,6 +325,12 @@ export class SkyOffice extends Room<OfficeState> {
     this.state.players.delete(client.sessionId)
     this.state.computers.forEach((computer) => computer.connectedUser.delete(client.sessionId))
     this.state.whiteboards.forEach((whiteboard) => whiteboard.connectedUser.delete(client.sessionId))
+
+    // If the presenter disconnected, release the spotlight so it doesn't stick forever.
+    if (this.spotlightSessionId === client.sessionId) {
+      this.spotlightSessionId = ''
+      this.broadcastSpotlight()
+    }
   }
 
   private startBackendFlush() {
