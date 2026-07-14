@@ -92,8 +92,8 @@ export default class Game extends Phaser.Scene {
   private otherFloors = new Map<string, number>()
   // Physical stairs on the office's bottom staircase (walkable strip x 608–1248, y ≥ 800).
   private floorPortals: { x: number; y: number; dir: 'up' | 'down' }[] = [
-    { x: 720, y: 828, dir: 'up' },
-    { x: 820, y: 828, dir: 'down' },
+    { x: 665, y: 875, dir: 'up' },
+    { x: 765, y: 875, dir: 'down' },
   ]
   private floorPortalObjs: Phaser.GameObjects.GameObject[] = []
   private onPortalIdx: number | null = null

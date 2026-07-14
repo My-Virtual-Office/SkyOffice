@@ -25,8 +25,8 @@ const Bar = styled.div`
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 6px 8px;
   border-radius: 14px;
   background: rgba(22, 24, 32, 0.72);
   backdrop-filter: blur(10px);
@@ -39,14 +39,15 @@ const Bar = styled.div`
 const DeskBtn = styled.button`
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   border: none;
   cursor: pointer;
-  padding: 9px 16px;
-  border-radius: 10px;
+  padding: 7px 11px;
+  border-radius: 9px;
   color: #fff;
   font-weight: 700;
-  font-size: 13px;
+  font-size: 12px;
+  white-space: nowrap;
   background: linear-gradient(135deg, #5b8def 0%, #7c5cf0 100%);
   box-shadow: 0 4px 14px rgba(92, 92, 240, 0.4);
   transition: transform 0.12s ease, filter 0.12s ease;
@@ -95,14 +96,15 @@ const FloorGroup = styled.div`
 const StatusBtn = styled.button<{ dot: string }>`
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   cursor: pointer;
-  padding: 9px 14px;
-  border-radius: 10px;
+  padding: 7px 11px;
+  border-radius: 9px;
   color: #e9ecf3;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12px;
+  white-space: nowrap;
   background: rgba(255, 255, 255, 0.05);
   transition: background 0.12s ease;
   &:hover {
@@ -110,8 +112,8 @@ const StatusBtn = styled.button<{ dot: string }>`
   }
   &::before {
     content: '';
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: ${(p) => p.dot};
   }
