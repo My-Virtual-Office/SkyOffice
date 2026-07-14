@@ -24,6 +24,9 @@ import { setFocused, setShowChat } from '../stores/ChatStore'
 import { setLoggedIn } from '../stores/UserStore'
 import { NavKeys, Keyboard } from '../../../types/KeyboardState'
 
+// Radius (px) of the proximity voice zone drawn around the local player.
+const VOICE_ZONE_RADIUS = 150
+
 export default class Game extends Phaser.Scene {
   network!: Network
   private cursors!: NavKeys
@@ -37,6 +40,8 @@ export default class Game extends Phaser.Scene {
   computerMap = new Map<string, Computer>()
   private whiteboardMap = new Map<string, Whiteboard>()
   private desk!: MyDesk
+  private vignette?: Phaser.GameObjects.Image
+  private voiceZone?: Phaser.GameObjects.Arc
 
   constructor() {
     super('game')
@@ -140,8 +145,10 @@ export default class Game extends Phaser.Scene {
 
     this.otherPlayers = this.physics.add.group({ classType: OtherPlayer })
 
-    this.cameras.main.zoom = 1.5
-    this.cameras.main.startFollow(this.myPlayer, true)
+    // Smoothly-lerped follow camera with a small deadzone feels far less rigid.
+    this.cameras.main.zoom = 1.6
+    this.cameras.main.startFollow(this.myPlayer, true, 0.12, 0.12)
+    this.cameras.main.setDeadzone(48, 48)
 
     this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], groundLayer)
     this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], vendingMachines)
@@ -183,6 +190,48 @@ export default class Game extends Phaser.Scene {
     this.myPlayer.setPlayerTexture(avatar)
     this.network.readyToConnect()
     store.dispatch(setLoggedIn(true))
+
+    this.addAtmosphere()
+  }
+
+  // Depth + polish: a proximity voice ring on the floor and a camera vignette.
+  private addAtmosphere() {
+    this.voiceZone = this.add
+      .circle(this.myPlayer.x, this.myPlayer.y, VOICE_ZONE_RADIUS, 0x5b8def, 0.05)
+      .setStrokeStyle(2, 0x5b8def, 0.5)
+      .setDepth(1)
+
+    this.buildVignette()
+    this.scale.on('resize', this.buildVignette, this)
+  }
+
+  // A radial-gradient vignette fixed to the camera adds atmosphere/depth.
+  private buildVignette() {
+    const w = Math.max(2, Math.floor(this.scale.width))
+    const h = Math.max(2, Math.floor(this.scale.height))
+    if (this.textures.exists('vignette')) this.textures.remove('vignette')
+    const tex = this.textures.createCanvas('vignette', w, h)
+    const ctx = tex.getContext()
+    const grad = ctx.createRadialGradient(
+      w / 2,
+      h / 2,
+      Math.min(w, h) * 0.3,
+      w / 2,
+      h / 2,
+      Math.max(w, h) * 0.72
+    )
+    grad.addColorStop(0, 'rgba(0,0,0,0)')
+    grad.addColorStop(1, 'rgba(0,0,0,0.42)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, w, h)
+    tex.refresh()
+
+    if (this.vignette) this.vignette.destroy()
+    this.vignette = this.add
+      .image(0, 0, 'vignette')
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setDepth(100000)
   }
 
   private addObjectFromTiled(
@@ -302,6 +351,21 @@ export default class Game extends Phaser.Scene {
     if (this.myPlayer && this.network) {
       this.playerSelector.update(this.myPlayer, this.cursors)
       this.myPlayer.update(this.playerSelector, this.cursors, this.keyE, this.keyR, this.network)
+
+      // Voice zone follows the player, pulses, and turns green when another
+      // person is within range (i.e. you're in earshot / voice-connected).
+      if (this.voiceZone) {
+        this.voiceZone.setPosition(this.myPlayer.x, this.myPlayer.y)
+        let someoneInRange = false
+        this.otherPlayerMap.forEach((op) => {
+          const d = Phaser.Math.Distance.Between(this.myPlayer.x, this.myPlayer.y, op.x, op.y)
+          if (d <= VOICE_ZONE_RADIUS) someoneInRange = true
+        })
+        const color = someoneInRange ? 0x2bac76 : 0x5b8def
+        const pulse = 0.35 + Math.abs(Math.sin(t / 500)) * 0.25
+        this.voiceZone.setStrokeStyle(2, color, pulse)
+        this.voiceZone.setFillStyle(color, someoneInRange ? 0.1 : 0.05)
+      }
     }
   }
 }

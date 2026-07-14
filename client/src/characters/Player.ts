@@ -19,6 +19,8 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
   videoConnected = false
   playerName: Phaser.GameObjects.Text
   playerContainer: Phaser.GameObjects.Container
+  // soft ground shadow that grounds the sprite (gives a sense of depth)
+  protected shadow?: Phaser.GameObjects.Ellipse
   private playerDialogBubble: Phaser.GameObjects.Container
   private timeoutID?: number
 
@@ -38,18 +40,25 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
 
     this.anims.play(`${this.playerTexture}_idle_down`, true)
 
+    // ground shadow (rendered just beneath the sprite)
+    this.shadow = scene.add.ellipse(x, y + 18, 30, 12, 0x000000, 0.22)
+    this.shadow.setDepth(this.y - 1)
+
     this.playerContainer = this.scene.add.container(this.x, this.y - 30).setDepth(5000)
 
     // add dialogBubble to playerContainer
     this.playerDialogBubble = this.scene.add.container(0, 0).setDepth(5000)
     this.playerContainer.add(this.playerDialogBubble)
 
-    // add playerName to playerContainer
+    // Nameplate: white text on a dark rounded pill for legibility over any floor.
     this.playerName = this.scene.add
       .text(0, 0, '')
-      .setFontFamily('Arial')
+      .setFontFamily('Arial, sans-serif')
       .setFontSize(12)
-      .setColor('#000000')
+      .setFontStyle('bold')
+      .setColor('#ffffff')
+      .setPadding(7, 3, 7, 4)
+      .setBackgroundColor('rgba(17,19,26,0.72)')
       .setOrigin(0.5)
     this.playerContainer.add(this.playerName)
 
@@ -103,5 +112,20 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
   private clearDialogBubble() {
     clearTimeout(this.timeoutID)
     this.playerDialogBubble.removeAll(true)
+  }
+
+  // Keep the ground shadow glued under the feet every frame. OtherPlayer overrides
+  // preUpdate but calls super.preUpdate, so both player types run this.
+  preUpdate(t: number, dt: number) {
+    super.preUpdate(t, dt)
+    if (this.shadow) {
+      this.shadow.setPosition(this.x, this.y + 18)
+      this.shadow.setDepth(this.y - 1)
+    }
+  }
+
+  destroy(fromScene?: boolean) {
+    this.shadow?.destroy()
+    super.destroy(fromScene)
   }
 }
