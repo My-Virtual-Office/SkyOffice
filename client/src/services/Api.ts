@@ -9,8 +9,19 @@
 
 const params = new URLSearchParams(window.location.search)
 
-/** Gateway base URL (the gateway routes /api/workspace, /api/chat, /api/rooms to the services). */
-export const API_BASE_URL: string = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+/**
+ * Gateway base URL (the gateway routes /api/workspace, /api/chat, /api/rooms to the services).
+ *
+ * Derived from the browser's own hostname at runtime so the office is reachable from ANY device on
+ * the LAN: a phone that loaded http://<host-ip>:5000 must call http://<host-ip>:8080, not its own
+ * localhost. An explicit VITE_API_URL still wins for a real deployment, but a baked-in
+ * localhost/127.0.0.1 is ignored — it would point every remote device back at itself.
+ */
+const configuredApiUrl = import.meta.env.VITE_API_URL as string | undefined
+export const API_BASE_URL: string =
+  configuredApiUrl && !/localhost|127\.0\.0\.1/.test(configuredApiUrl)
+    ? configuredApiUrl
+    : `${window.location.protocol}//${window.location.hostname}:8080`
 
 /** The signed user-service JWT (carries the userId claim the backend keys on). */
 export const TOKEN: string = params.get('token') || import.meta.env.VITE_DEMO_TOKEN || ''

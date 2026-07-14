@@ -13,7 +13,14 @@ import { Client } from '@stomp/stompjs'
 import { API_BASE_URL, TOKEN } from './Api'
 import AgoraVoice from './AgoraVoice'
 
-const ROOM_WS_URL = import.meta.env.VITE_ROOM_WS_URL || 'ws://localhost:8086'
+// Connect to room-service on whatever host served this page, so voice signaling works from any LAN
+// device (a baked-in ws://localhost:8086 would point a remote phone at itself). An explicit
+// non-localhost VITE_ROOM_WS_URL still wins for a real deployment.
+const configuredRoomWs = import.meta.env.VITE_ROOM_WS_URL as string | undefined
+const ROOM_WS_URL =
+  configuredRoomWs && !/localhost|127\.0\.0\.1/.test(configuredRoomWs)
+    ? configuredRoomWs
+    : `${window.location.protocol.replace('http', 'ws')}//${window.location.hostname}:8086`
 const ROOM_WS_ENDPOINT = '/ws/rooms'
 // Must match room-service's room.agora.app-id; dev default is the demo app id.
 const AGORA_APP_ID = import.meta.env.VITE_AGORA_APP_ID || '5db80389fc284a3a8c166979882f118d'
