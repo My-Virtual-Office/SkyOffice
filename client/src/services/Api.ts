@@ -109,6 +109,9 @@ export interface MyDesk {
   positionX: number
   positionY: number
   role: string
+  status?: string
+  statusEmoji?: string
+  statusCustomText?: string
 }
 
 /** The full floorplan: tiles, tilesets, zones, spawn points (INTEGRATION.md §3, D2). */

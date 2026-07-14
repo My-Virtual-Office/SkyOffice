@@ -83,6 +83,24 @@ export default class OtherPlayer extends Player {
           this.videoConnected = value
         }
         break
+
+      case 'status':
+        if (typeof value === 'string') {
+          this.setStatusColor(value)
+        }
+        break
+
+      case 'statusEmoji':
+        if (typeof value === 'string') {
+          this.setStatusEmoji(value)
+        }
+        break
+
+      case 'statusText':
+        if (typeof value === 'string') {
+          this.setStatusText(value)
+        }
+        break
     }
   }
 

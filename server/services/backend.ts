@@ -77,6 +77,9 @@ export interface JoinValidation {
   spawnX: number
   spawnY: number
   role: string
+  status?: string // ACTIVE | AWAY | DO_NOT_DISTURB | FOCUS_MODE | CUSTOM
+  statusEmoji?: string
+  statusCustomText?: string
   allowed: boolean
 }
 

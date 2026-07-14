@@ -22,6 +22,7 @@ interface Page<T> {
 
 interface Channel {
   id: string
+  name?: string
 }
 
 let channelId: string | undefined
@@ -64,8 +65,13 @@ export async function persistChatMessage(content: string): Promise<void> {
 }
 
 async function resolveOrCreateChannel(workspaceId: number, userId: number): Promise<string | undefined> {
-  const page = await chatGet<Page<Channel>>(`/api/chat/channels?workspaceId=${workspaceId}&limit=1`)
-  if (page.content?.length) return page.content[0].id
+  // Bind the office to the workspace's default #general channel so office chat and the web
+  // client's #general are the same conversation. Fall back to the first channel, then create.
+  const page = await chatGet<Page<Channel>>(`/api/chat/channels?workspaceId=${workspaceId}&limit=50`)
+  const channels = page.content ?? []
+  const general = channels.find((c) => c.name === 'general')
+  if (general) return general.id
+  if (channels.length) return channels[0].id
   const created = await chatPost<Channel>('/api/chat/channels', {
     name: 'general',
     workspaceId,

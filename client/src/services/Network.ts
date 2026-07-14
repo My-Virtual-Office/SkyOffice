@@ -278,6 +278,11 @@ export default class Network {
     this.room?.send(Message.UPDATE_PLAYER_NAME, { name: currentName })
   }
 
+  // method to broadcast a presence-status change to the room (ring + floating label)
+  updateStatus(status: string, statusEmoji: string, statusText: string) {
+    this.room?.send(Message.UPDATE_PLAYER_STATUS, { status, statusEmoji, statusText })
+  }
+
   // method to send ready-to-connect signal to Colyseus server
   readyToConnect() {
     this.room?.send(Message.READY_TO_CONNECT)

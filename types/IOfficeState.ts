@@ -7,6 +7,9 @@ export interface IPlayer extends Schema {
   anim: string
   readyToConnect: boolean
   videoConnected: boolean
+  status: string
+  statusEmoji: string
+  statusText: string
 }
 
 export interface IComputer extends Schema {
