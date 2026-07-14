@@ -244,6 +244,26 @@ export default class Game extends Phaser.Scene {
     this.cameras.main.flash(220, 20, 30, 45)
   }
 
+  // Walk-to / locate a teammate: teleport next to them (from the roster panel).
+  goToPlayer(sessionId: string) {
+    const target = this.otherPlayerMap.get(sessionId)
+    if (!target || !this.myPlayer) return
+    const x = target.x - 40
+    const y = target.y
+    this.myPlayer.setPosition(x, y)
+    this.myPlayer.setVelocity(0, 0)
+    this.myPlayer.playerContainer.setPosition(x, y - 30)
+    this.myPlayer.setDepth(y)
+    this.network.updatePlayer(x, y, this.myPlayer.anims.currentAnim.key)
+    this.cameras.main.flash(220, 20, 30, 45)
+  }
+
+  // Show a floating emote above a player (self or, via network, others).
+  showEmoteFor(sessionId: string, emoji: string) {
+    if (sessionId === this.network.mySessionId) this.myPlayer?.showEmote(emoji)
+    else this.otherPlayerMap.get(sessionId)?.showEmote(emoji)
+  }
+
   // Depth + polish: a proximity voice ring on the floor and a camera vignette.
   private addAtmosphere() {
     this.voiceZone = this.add
