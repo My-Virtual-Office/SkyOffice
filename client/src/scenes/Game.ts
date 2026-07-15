@@ -1343,6 +1343,10 @@ export default class Game extends Phaser.Scene {
     // Their avatar comes from their anim key (e.g. "lucy_idle_down"); default to adam.
     const texture = newPlayer.anim?.split('_')[0] || 'adam'
     const otherPlayer = this.add.otherPlayer(newPlayer.x, newPlayer.y, texture, id, newPlayer.name)
+    // Play the anim they are ALREADY in, rather than leaving the constructor's idle default:
+    // 'anim' only arrives via onChange, which fires on later updates — so anyone sitting when we
+    // joined rendered standing on their chair until they next moved.
+    if (newPlayer.anim) otherPlayer.anims.play(newPlayer.anim, true)
     otherPlayer.setStatusColor(newPlayer.status)
     otherPlayer.setCustomStatus(newPlayer.statusEmoji, newPlayer.statusText)
     this.otherPlayers.add(otherPlayer)
