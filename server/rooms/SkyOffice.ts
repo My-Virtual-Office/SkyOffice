@@ -2,6 +2,7 @@ import { Room, Client, ServerError } from 'colyseus'
 import { Dispatcher } from '@colyseus/command'
 import { Player, OfficeState, Computer, Whiteboard, getRoomId } from './schema/OfficeState'
 import { Message } from '../../types/Messages'
+import { COMPUTER_COUNT, WHITEBOARD_COUNT } from '../../types/Items'
 import { IWorkspaceJoinOptions } from '../../types/Rooms'
 import PlayerUpdateCommand from './commands/PlayerUpdateCommand'
 import PlayerUpdateNameCommand from './commands/PlayerUpdateNameCommand'
@@ -53,15 +54,16 @@ export class SkyOffice extends Room<OfficeState> {
     this.name = config.name
     this.setMetadata({ workspaceId: this.workspaceId, name: config.name })
 
-    // Interactive objects are keyed by index to match the bundled office map the client renders
-    // (5 computers, 3 whiteboards). Keying by backend MapObject.id instead would not match the
-    // client's ids, so a whiteboard/computer interaction would hit a missing entry on the server.
-    for (let i = 0; i < 5; i++) {
+    // Interactive objects are keyed by index to match the bundled office map the client renders.
+    // Keying by backend MapObject.id instead would not match the client's ids, so a
+    // whiteboard/computer interaction would hit a missing entry on the server. The counts live in
+    // types/Items.ts precisely because both sides have to agree on them.
+    for (let i = 0; i < COMPUTER_COUNT; i++) {
       const computer = new Computer()
       computer.id = String(i)
       this.state.computers.set(String(i), computer)
     }
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < WHITEBOARD_COUNT; i++) {
       const whiteboard = new Whiteboard()
       whiteboard.id = String(i)
       whiteboard.roomId = getRoomId()

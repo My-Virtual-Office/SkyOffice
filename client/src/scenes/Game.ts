@@ -17,7 +17,7 @@ import Network from '../services/Network'
 import { MyDesk, getMyDesk, getWorkspaceDesks, claimDesk, getLayout, WORKSPACE_ID } from '../services/Api'
 import { IPlayer } from '../../../types/IOfficeState'
 import { PlayerBehavior } from '../../../types/PlayerBehavior'
-import { ItemType } from '../../../types/Items'
+import { ItemType, TILED_COMPUTER_COUNT, WORKSTATION_COUNT } from '../../../types/Items'
 
 import store from '../stores'
 import { setFocused, setShowChat } from '../stores/ChatStore'
@@ -130,7 +130,10 @@ export default class Game extends Phaser.Scene {
   // The office floor's fixed workstations (PC + chair) — one reserved desk per member.
   private workstations: Phaser.GameObjects.GameObject[] = []
   private deskNameplates: Phaser.GameObjects.Container[] = []
-  private readonly DESK_COUNT = 12
+  // One desk per member, and the office should not read as half-empty: the layout grid below has
+  // 24 slots, and the workspace has more members than the old cap of 12 — which left real people
+  // with no desk at all. Server-side state is allocated to match (types/Items.ts).
+  private readonly DESK_COUNT = WORKSTATION_COUNT
   // Themed seating that fills floors 1 (lounge) & 2 (café) so they aren't bare.
   private themedFurniture: Record<number, Phaser.GameObjects.GameObject[]> = { 1: [], 2: [] }
   private lastStatusKey = ''
@@ -148,6 +151,8 @@ export default class Game extends Phaser.Scene {
   // Solid furniture copies stamped in to fill each floor (rebuilt per floor); they collide with the
   // player so you walk around them — you can't step onto a pool table or a desk.
   private cloneGroup?: Phaser.Physics.Arcade.StaticGroup
+  /** Desk PCs — interactive Computers, so they get a typed group of their own. */
+  private workstationComputers?: Phaser.Physics.Arcade.StaticGroup
   // Ground-tile indices that count as real, walkable office floor (sampled under real furniture),
   // so fill-clones never land on the sky/clouds around the building.
   private floorTileIndices = new Set<number>()
@@ -235,6 +240,15 @@ export default class Game extends Phaser.Scene {
     this.cloneGroup = this.physics.add.staticGroup()
     this.physics.add.collider([this.myPlayer, this.myPlayer.playerContainer], this.cloneGroup)
 
+    // Desk PCs are interactive Computers, so they need their own typed group rather than living in
+    // cloneGroup as plain sprites. Created here (not in buildWorkstations) because the overlap and
+    // collider below must be registered against the group before it is populated.
+    this.workstationComputers = this.physics.add.staticGroup({ classType: Computer })
+    this.physics.add.collider(
+      [this.myPlayer, this.myPlayer.playerContainer],
+      this.workstationComputers
+    )
+
     // Chairs from the Tiled object layer.
     const chairs = this.physics.add.staticGroup({ classType: Chair })
     const chairLayer = this.map.getObjectLayer('Chair')
@@ -309,7 +323,7 @@ export default class Game extends Phaser.Scene {
 
     this.physics.add.overlap(
       this.playerSelector,
-      [chairs, computers, whiteboards, vendingMachines],
+      [chairs, computers, this.workstationComputers, whiteboards, vendingMachines],
       this.handleItemSelectorOverlap,
       undefined,
       this
@@ -1035,36 +1049,86 @@ export default class Game extends Phaser.Scene {
   // is reserved exactly one by rank, so nobody shares a desk. Spots avoid walls, sky and other
   // furniture so shapes never intersect.
   private buildWorkstations() {
+    // Drop the previous desks' computer registrations first — the sprites are about to be
+    // destroyed, and a stale computerMap entry would hand back a dead object on interaction.
+    for (const [id, computer] of this.computerMap) {
+      if (Number(id) >= TILED_COMPUTER_COUNT) {
+        computer.clearDialogBox?.()
+        this.computerMap.delete(id)
+      }
+    }
     this.workstations.forEach((w) => w.destroy())
     this.workstations = []
     this.deskNameplates = []
     this.deskSpots = []
-    // Workstations live in the Open Office on the right side of the single floor.
-    const cols = [790, 920, 1050, 1180]
+    // Workstations live in the Open Office on the right side of the single floor. Five columns
+    // across the ~410px-wide room rather than four, so there are comfortably more slots than the
+    // workspace has members even after the clash filter rejects some.
+    const cols = [800, 900, 1000, 1100, 1190]
     const rows = [180, 320, 460, 600, 740, 870]
     for (const y of rows) {
       for (const x of cols) {
         if (this.deskSpots.length >= this.DESK_COUNT) break
-        const t = this.groundLayer?.getTileAtWorldXY(x, y)
-        if (!t || t.collides || !this.floorTileIndices.has(t.index)) continue
-        // Never sit a desk on top of the map's own furniture.
-        const clash = this.furnitureSprites.some(
-          (f) => Phaser.Math.Distance.Between(x, y, (f as any).x, (f as any).y) < 64,
-        )
+        // A workstation is the PC (y-20), the chair (y+12) and the nameplate (y-42) — check that
+        // whole column, not just the centre point, or the desk ends up embedded in the wall.
+        if (!this.isFootprintClear(x, y, 24, -50, 28)) continue
+        // Never sit a desk on top of the map's own furniture — but only furniture that is actually
+        // shown on the desk floor counts. The Open Office is deliberately emptied here (its OFFICE
+        // region is not in FLOOR_REGIONS[DESK_FLOOR]) so that workstations can furnish it; letting
+        // those hidden sprites veto placements emptied the room and then blocked refilling it,
+        // which is why only 5 of 24 desks existed for a workspace with more members than that.
+        const allow = FLOOR_REGIONS[this.DESK_FLOOR] || FLOOR_REGIONS[1]
+        const clash = this.furnitureSprites.some((f) => {
+          const region = ((f as any).getData?.('reg') as string) || 'COMMON'
+          if (!allow.has(region)) return false // hidden on this floor — not in the way
+          return Phaser.Math.Distance.Between(x, y, (f as any).x, (f as any).y) < 64
+        })
         if (clash) continue
         this.deskSpots.push({ x, y })
       }
     }
-    this.deskSpots.forEach((s) => {
-      // The PC is solid (walk around it); the chair below is where you sit.
-      const pc = this.cloneGroup!.create(s.x, s.y - 20, 'computers', 0) as Phaser.Physics.Arcade.Sprite
+    this.deskSpots.forEach((s, i) => {
+      // Every desk PC is a real screen-share station, not scenery: walk up, press R, share.
+      // Ids continue after the map's fixed computers so the two sets never collide, and the
+      // server allocates state for both ranges (types/Items.ts).
+      const pc = this.workstationComputers!.get(s.x, s.y - 20, 'computers', 0) as Computer
       pc.setDepth(s.y - 20)
+      pc.id = String(TILED_COMPUTER_COUNT + i)
+      this.computerMap.set(pc.id, pc)
       const chair = this.add.image(s.x, s.y + 12, 'chairs', 0).setDepth(s.y + 12)
       const plate = this.add.container(s.x, s.y - 42).setDepth(100000)
       this.workstations.push(pc, chair, plate)
       this.deskNameplates.push(plate)
     })
     this.setWorkstationsVisible(this.floor === this.DESK_FLOOR)
+  }
+
+  /**
+   * True when a sprite's whole footprint sits on real floor.
+   *
+   * Sampling only the centre tile is what put desks half-inside the office wall and café tables
+   * hanging over the map edge: the centre can be walkable floor while the sprite's edges — and the
+   * chair/nameplate above and below it — reach into a wall or the void.
+   */
+  private isFootprintClear(x: number, y: number, halfW: number, top: number, bottom: number): boolean {
+    // The centre must be genuine floor (floorTileIndices keeps furniture off the sky and off
+    // decorative non-floor tiles).
+    const centre = this.groundLayer?.getTileAtWorldXY(x, y)
+    if (!centre || centre.collides || !this.floorTileIndices.has(centre.index)) return false
+
+    // The edges only have to be walkable and real. Demanding the exact floor-tile index out here
+    // too is what deleted every lounge table: rugs, thresholds and patterned floor are perfectly
+    // valid ground but carry different tile indices. Walls already announce themselves via
+    // `collides`, and the void via a missing tile — that is all an edge sample needs to reject.
+    const offsetsX = [-halfW, -halfW / 2, halfW / 2, halfW]
+    const offsetsY = [top, (top + bottom) / 2, bottom]
+    for (const dx of offsetsX) {
+      for (const dy of offsetsY) {
+        const tile = this.groundLayer?.getTileAtWorldXY(x + dx, y + dy)
+        if (!tile || tile.collides) return false
+      }
+    }
+    return true
   }
 
   private setWorkstationsVisible(v: boolean) {
@@ -1095,8 +1159,9 @@ export default class Game extends Phaser.Scene {
       for (const x of cols) {
         // Keep the central corridor clear so there's always a walkable route.
         if (x >= 620 && x <= 810) continue
-        const t = this.groundLayer?.getTileAtWorldXY(x, y)
-        if (!t || t.collides || !this.floorTileIndices.has(t.index)) continue
+        // The cluster is the table plus a chair hanging off each end, so it is much wider than the
+        // centre tile: check the real span or the pair ends up sunk into a wall.
+        if (!this.isFootprintClear(x, y, tw / 2 + 28, -24, 24)) continue
         const clash = this.furnitureSprites.some(
           (f) => Phaser.Math.Distance.Between(x, y, (f as any).x, (f as any).y) < 50,
         )
@@ -1316,9 +1381,15 @@ export default class Game extends Phaser.Scene {
   }
 
   private handlePlayersOverlap(myPlayer, otherPlayer) {
-    // Don't open a voice/video call to someone on another floor.
-    if (!this.onMyFloor(otherPlayer.playerId)) return
-    otherPlayer.makeCall(myPlayer, this.network?.webRTC)
+    // Proximity voice/video is no longer opened from here.
+    //
+    // room-service owns the decision now: the office server feeds it avatar positions, it clusters
+    // whoever is within reach into one Agora channel (VoiceGrouping) and pushes VOICE_GROUP_CHANGED,
+    // which VoiceService reconciles. Calling PeerJS on overlap as well would put every nearby pair
+    // on two media paths at once and you would hear each other twice.
+    //
+    // The overlap callback stays registered because the physics body is still the thing that
+    // decides "near", and floor-aware UI hangs off it.
   }
 
   private handleItemUserAdded(playerId: string, itemId: string, itemType: ItemType) {

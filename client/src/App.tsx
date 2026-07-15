@@ -16,6 +16,7 @@ import EmoteBar from './components/EmoteBar'
 import PresenceToasts from './components/PresenceToasts'
 import SpotlightBanner from './components/SpotlightBanner'
 import RoomBanner from './components/RoomBanner'
+import ProximityVideo from './components/ProximityVideo'
 import KnockToasts from './components/KnockToasts'
 import BackgroundMusic from './components/BackgroundMusic'
 
@@ -44,6 +45,7 @@ function App() {
         /* Render Chat or VideoConnectionDialog if no dialogs are opened. */
         <>
           <OfficeHUD />
+          <ProximityVideo />
           <Roster />
           <EmoteBar />
           <PresenceToasts />
@@ -52,8 +54,9 @@ function App() {
           <KnockToasts />
           <BackgroundMusic />
           <Chat />
-          {/* Render VideoConnectionDialog if user is not connected to a webcam. */}
-          {!videoConnected && <VideoConnectionDialog />}
+          {/* No webcam opt-in dialog: it drove the retired PeerJS path, and leaving it up would
+              hold the camera for a call that never happens. Agora asks for mic/camera itself the
+              first time you walk into range of someone. */}
           <MobileVirtualJoystick />
         </>
       )

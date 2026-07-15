@@ -115,7 +115,9 @@ export default class Bootstrap extends Phaser.Scene {
       getMapObjects(WORKSPACE_ID),
       getMyDesk(WORKSPACE_ID),
     ])
-    this.network.webRTC?.checkPreviousPermission()
+    // Deliberately not calling webRTC.checkPreviousPermission(): it opened the camera for the
+    // PeerJS proximity call, which Agora has replaced. Leaving it in captured the same device a
+    // second time for a call that never happens.
     this.scene.launch('game', { network: this.network, layout, mapObjects, desk })
     store.dispatch(setRoomJoined(true))
 
