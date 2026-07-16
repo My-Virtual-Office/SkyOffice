@@ -76,3 +76,28 @@ body {
     border-radius: 3px;
   }
 }
+
+// Scrollbars — this app had none (default OS scrollbar throughout). Matches the
+// MUI theme's palette (primary #426dea) rather than the website's --scroll-thumb;
+// this is a separate app/build with its own design system.
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(66, 109, 234, 0.55) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(66, 109, 234, 0.55);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(66, 109, 234, 0.85);
+  background-clip: padding-box;
+}
